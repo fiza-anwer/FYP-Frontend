@@ -1204,12 +1204,12 @@ export default function Products() {
                         <Input
                           value={form.sku}
                           onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))}
-                          placeholder="e.g. TSH-001 (Daraz Seller SKU)"
+                          placeholder="e.g. LP789-EDP50ML"
                           className="mt-1.5"
                           required={companyWillSyncToStores(form.company_id, form.integration_slugs, companyIntegrations)}
                         />
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          Used on Shopify variants and as Daraz Seller SKU.
+                          Used as the SKU on Shopify variants and as the Daraz Seller SKU.
                         </p>
                       </div>
                       <div>
