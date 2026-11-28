@@ -42,6 +42,48 @@ function getRowId(row: ProductListRow): string {
 }
 
 const SIZE_OPTIONS = ["XS", "S", "M", "L", "XL"];
+const DARAZ_AUTO_FILLED_ATTRIBUTE_NAMES = new Set([
+  "outerid",
+  "sku",
+  "sellersku",
+  "price",
+  "productprice",
+  "sellingprice",
+  "currentprice",
+  "name",
+  "nameen",
+  "title",
+  "titleen",
+  "productname",
+  "productnameen",
+  "englishname",
+  "englishproductname",
+  "nameinenglishlanguage",
+  "description",
+  "descriptionen",
+  "englishdescription",
+  "descriptioninenglish",
+  "productdescription",
+  "productdescriptionen",
+  "englishproductdescription",
+  "productdescriptioninenglish",
+  "shortdescription",
+  "shortdescriptionen",
+  "englishshortdescription",
+]);
+const DARAZ_DESCRIPTION_ATTRIBUTE_NAMES = new Set([
+  "description",
+  "descriptionen",
+  "englishdescription",
+  "descriptioninenglish",
+  "productdescription",
+  "productdescriptionen",
+  "englishproductdescription",
+  "productdescriptioninenglish",
+  "shortdescription",
+  "shortdescriptionen",
+  "englishshortdescription",
+]);
 
 function companyWillSyncToStores(
   companyId: string,
@@ -106,9 +148,19 @@ function isRequiredDarazAttribute(attribute: DarazCategoryAttribute): boolean {
   );
 }
 
-function isDarazOuterIdAttribute(attribute: DarazCategoryAttribute): boolean {
-  return [attribute.name, attribute.label, attribute.en_name, attribute.id].some(
-    (value) => String(value || "").trim().toLowerCase().replace(/[\s_-]/g, "") === "outerid"
+function isDarazAutoFilledAttribute(attribute: DarazCategoryAttribute): boolean {
+  return [attribute.name, attribute.label, attribute.en_name, attribute.id].some((value) =>
+    DARAZ_AUTO_FILLED_ATTRIBUTE_NAMES.has(
+      String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "")
+    )
+  );
+}
+
+function isDarazDescriptionAttribute(attribute: DarazCategoryAttribute): boolean {
+  return [attribute.name, attribute.label, attribute.en_name, attribute.id].some((value) =>
+    DARAZ_DESCRIPTION_ATTRIBUTE_NAMES.has(
+      String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "")
+    )
   );
 }
 
@@ -163,6 +215,8 @@ export default function Products() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyIntegrations, setCompanyIntegrations] = useState<CompanyIntegration[]>([]);
   const [darazCategories, setDarazCategories] = useState<DarazCategory[]>([]);
+  const [darazCategorySearch, setDarazCategorySearch] = useState("");
+  const [darazCategoryPickerOpen, setDarazCategoryPickerOpen] = useState(false);
   const [darazCategoryAttributes, setDarazCategoryAttributes] = useState<DarazCategoryAttribute[]>([]);
   const [darazCategoriesLoading, setDarazCategoriesLoading] = useState(false);
   const [darazAttributesLoading, setDarazAttributesLoading] = useState(false);
@@ -191,6 +245,21 @@ export default function Products() {
     form.integration_scope
   );
   const requiresDarazListing = formTargetsDaraz && !editing?.daraz_synced;
+  const matchingDarazCategories = useMemo(() => {
+    const terms = darazCategorySearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (terms.length === 0) return darazCategories;
+    return darazCategories.filter((category) => {
+      const path = category.path.toLowerCase();
+      return terms.every((term) => path.includes(term));
+    });
+  }, [darazCategories, darazCategorySearch]);
+  const selectedDarazCategory = darazCategories.find(
+    (category) => category.id === form.daraz_category_id
+  );
+  const visibleDarazCategories = selectedDarazCategory &&
+    !matchingDarazCategories.some((category) => category.id === selectedDarazCategory.id)
+    ? [selectedDarazCategory, ...matchingDarazCategories]
+    : matchingDarazCategories;
 
   const load = useCallback(async () => {
     setError("");
@@ -528,12 +597,11 @@ export default function Products() {
   };
 
   const changeDarazCategory = (categoryId: string) => {
-    const category = darazCategories.find((item) => item.id === categoryId);
+    setDarazCategoryPickerOpen(false);
     setForm((prev) => ({
       ...prev,
       daraz_category_id: categoryId,
       daraz_attributes: {},
-      product_type: prev.product_type.trim() || category?.path || prev.product_type,
     }));
   };
 
@@ -612,6 +680,11 @@ export default function Products() {
       companyIntegrations,
       form.integration_scope
     );
+    const currentPrice = parsePrice(form.price) ?? parsePrice(form.variants[0]?.price);
+    if (wantsDaraz && (currentPrice == null || currentPrice <= 0)) {
+      setError("Enter a product price greater than zero; this price is used on Daraz.");
+      return;
+    }
     if (requiresDarazListing) {
       if (darazCategoriesLoading || darazAttributesLoading) {
         setError("Wait for Daraz categories and required fields to finish loading.");
@@ -626,11 +699,21 @@ export default function Products() {
         return;
       }
       const missingAttributes = darazCategoryAttributes
-        .filter((attribute) => isRequiredDarazAttribute(attribute) && !isDarazOuterIdAttribute(attribute))
+        .filter((attribute) => isRequiredDarazAttribute(attribute) && !isDarazAutoFilledAttribute(attribute))
         .filter((attribute) => !form.daraz_attributes[attribute.name]?.trim())
         .map((attribute) => attribute.label || attribute.name);
       if (missingAttributes.length > 0) {
         setError(`Complete the required Daraz fields: ${missingAttributes.join(", ")}.`);
+        return;
+      }
+      if (
+        darazCategoryAttributes.some(
+          (attribute) =>
+            isRequiredDarazAttribute(attribute) && isDarazDescriptionAttribute(attribute)
+        ) &&
+        !form.description.trim()
+      ) {
+        setError("Enter the product description; Daraz's English description uses this value.");
         return;
       }
     }
@@ -1217,7 +1300,12 @@ export default function Products() {
                     </h3>
                     <div className="space-y-4">
                       <div>
-                        <Label>Product price (current)</Label>
+                        <Label>
+                          Product price
+                          {formTargetsDaraz && (
+                            <span className="ml-1 text-rose-600 dark:text-rose-400">*</span>
+                          )}
+                        </Label>
                         <Input
                           type="text"
                           inputMode="decimal"
@@ -1225,18 +1313,11 @@ export default function Products() {
                           onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
                           placeholder="e.g. 29.99"
                           className="mt-1.5"
+                          required={formTargetsDaraz}
                         />
-                      </div>
-                      <div>
-                        <Label>Product price (original / compare at)</Label>
-                        <Input
-                          type="text"
-                          inputMode="decimal"
-                          value={form.price_old}
-                          onChange={(e) => setForm((f) => ({ ...f, price_old: e.target.value }))}
-                          placeholder="e.g. 39.99"
-                          className="mt-1.5"
-                        />
+                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          This price is used for Daraz and connected stores.
+                        </p>
                       </div>
                       <div>
                         <Label>Quantity in stock</Label>
@@ -1384,6 +1465,11 @@ export default function Products() {
                           onChange={(title) => setForm((f) => ({ ...f, title }))}
                           placeholder="e.g. Classic Cotton T-Shirt"
                         />
+                        {formTargetsDaraz && (
+                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                            Daraz product name and English name use this title.
+                          </p>
+                        )}
                       </div>
                       <div>
                         <Label>
@@ -1423,7 +1509,7 @@ export default function Products() {
                           <option value="Accessories" />
                         </datalist>
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          Used by Shopify as product type. Choose the exact Daraz category in the Daraz listing section.
+                          Used as the product type for connected stores. Select the exact Daraz category separately below.
                         </p>
                       </div>
                       <div>
@@ -1652,7 +1738,7 @@ export default function Products() {
                         Daraz listing
                       </h3>
                       <p className="mb-4 text-xs text-gray-600 dark:text-gray-400">
-                        Select the exact Daraz category. Required fields load from Daraz; Outer ID is automatically set to the product SKU.
+                        Choose the exact category once. Product name, description, price, SKU, and Outer ID are reused automatically; complete only category-specific fields.
                       </p>
                       {editing?.daraz_synced && (
                         <p className="mb-4 rounded-lg bg-white/70 p-3 text-xs text-gray-600 dark:bg-gray-900/50 dark:text-gray-400">
@@ -1666,25 +1752,66 @@ export default function Products() {
                             <span className="ml-1 text-rose-600 dark:text-rose-400">*</span>
                           )}
                         </Label>
-                        <select
-                          value={form.daraz_category_id}
-                          onChange={(event) => changeDarazCategory(event.target.value)}
-                          disabled={darazCategoriesLoading || Boolean(editing?.daraz_synced)}
-                          className="mt-1.5 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 shadow-sm focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
-                        >
-                          <option value="">
-                            {darazCategoriesLoading ? "Loading Daraz categories…" : "Select a Daraz category"}
-                          </option>
-                          {darazCategories.map((category) => (
-                            <option key={category.id} value={category.id}>
-                              {category.path}
-                            </option>
-                          ))}
-                        </select>
-                        {darazCategories.length === 0 && !darazCategoriesLoading && !darazMetadataError && (
-                          <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                            No categories were returned by Daraz for this company.
-                          </p>
+                        {form.daraz_category_id && !darazCategoryPickerOpen ? (
+                          <div className="mt-1.5 flex items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 shadow-sm dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
+                            <span className="min-w-0 break-words">
+                              {selectedDarazCategory?.path || form.daraz_category_id}
+                            </span>
+                            {!editing?.daraz_synced && (
+                              <button
+                                type="button"
+                                onClick={() => setDarazCategoryPickerOpen(true)}
+                                className="shrink-0 text-sm font-medium text-sky-700 hover:underline dark:text-sky-400"
+                              >
+                                Change
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <input
+                              type="search"
+                              value={darazCategorySearch}
+                              onChange={(event) => setDarazCategorySearch(event.target.value)}
+                              disabled={darazCategoriesLoading || Boolean(editing?.daraz_synced)}
+                              placeholder="Search categories (e.g. phone, clothing)"
+                              aria-label="Search Daraz categories"
+                              className="mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 shadow-sm focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+                            />
+                            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                              {matchingDarazCategories.length} of {darazCategories.length} categories match. Scroll the list to browse.
+                            </p>
+                            <select
+                              size={Math.min(8, Math.max(2, visibleDarazCategories.length + 1))}
+                              value={form.daraz_category_id}
+                              onChange={(event) => changeDarazCategory(event.target.value)}
+                              disabled={darazCategoriesLoading || Boolean(editing?.daraz_synced)}
+                              aria-label="Daraz category options"
+                              className="mt-1.5 max-h-48 w-full overflow-y-auto rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm text-gray-800 shadow-sm focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+                            >
+                              <option value="" disabled>
+                                {darazCategoriesLoading ? "Loading Daraz categories…" : "Select a Daraz category"}
+                              </option>
+                              {visibleDarazCategories.map((category) => (
+                                <option key={category.id} value={category.id}>
+                                  {category.id === selectedDarazCategory?.id &&
+                                  !matchingDarazCategories.some((match) => match.id === category.id)
+                                    ? `${category.path} (current selection)`
+                                    : category.path}
+                                </option>
+                              ))}
+                            </select>
+                            {darazCategorySearch.trim() && matchingDarazCategories.length === 0 && (
+                              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                No matching categories. Try a broader search term.
+                              </p>
+                            )}
+                            {darazCategories.length === 0 && !darazCategoriesLoading && !darazMetadataError && (
+                              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                No categories were returned by Daraz for this company.
+                              </p>
+                            )}
+                          </>
                         )}
                       </div>
                       {darazMetadataError && (
@@ -1702,7 +1829,7 @@ export default function Products() {
                         darazCategoryAttributes.filter(
                           (attribute) =>
                             isRequiredDarazAttribute(attribute) &&
-                            !isDarazOuterIdAttribute(attribute)
+                            !isDarazAutoFilledAttribute(attribute)
                         ).length === 0 && (
                           <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
                             Daraz returned no additional required fields for this category.
@@ -1713,7 +1840,7 @@ export default function Products() {
                           .filter(
                             (attribute) =>
                               isRequiredDarazAttribute(attribute) &&
-                              !isDarazOuterIdAttribute(attribute)
+                              !isDarazAutoFilledAttribute(attribute)
                           )
                           .map((attribute) => {
                             const value = form.daraz_attributes[attribute.name] || "";
@@ -1813,6 +1940,11 @@ export default function Products() {
                       rows={5}
                       className="mt-1.5"
                     />
+                    {formTargetsDaraz && (
+                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        Daraz description and English description use this text.
+                      </p>
+                    )}
                   </section>
 
                   <section className="rounded-xl border border-gray-100 bg-gray-50/50 p-5 dark:border-gray-800 dark:bg-gray-800/30">
