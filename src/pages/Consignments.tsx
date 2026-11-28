@@ -154,7 +154,11 @@ export default function Consignments() {
         );
       },
     },
-    { key: "carrier_name", label: "Carrier", render: (v) => v ?? "—" },
+    {
+      key: "carrier_name",
+      label: "Carrier",
+      render: (v) => (typeof v === "string" && v ? v : "—"),
+    },
     { key: "tracking_number", label: "Tracking", render: (v) => (v ? String(v) : "—") },
     {
       key: "status",

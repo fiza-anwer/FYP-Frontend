@@ -83,7 +83,7 @@ const storeSteps: TourStep[] = [
     path: "/products",
     target: "[data-tour='products-create']",
     title: "Create a product listing",
-    body: "Choose Add product to enter the product name, SKU, category, price, quantity, description, images, and optional variants. Assign the company and choose target channels before saving. Use a distinct SKU for each sellable variant; product names and categories are saved in standardized casing.",
+    body: "Choose Add product to enter the product name, SKU, price, quantity, description, images, and optional variants. When publishing to Daraz, select the company and Daraz category; the form loads that category's required fields. The product SKU is used as Daraz Outer ID.",
   },
   {
     path: "/products",
@@ -141,7 +141,7 @@ const pageSteps: Record<PageTour, TourStep[]> = {
       path: "/products",
       target: "[data-tour='products-create']",
       title: "Add a product",
-      body: "Create a catalog listing here. Add a title, SKU, price, and any variants you need.",
+      body: "Create a catalog listing here. Add a title, SKU, price, and variants. For Daraz, choose a category from the connected account and complete its required fields.",
     },
     {
       path: "/products",

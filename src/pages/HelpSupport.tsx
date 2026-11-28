@@ -59,7 +59,7 @@ const guides = [
     title: "Add, edit, publish, and remove products",
     category: "Products",
     steps: [
-      "Open Products → Add product. Enter a recognizable product name, unique SKU, category, price, stock quantity, and any description, images, tags, or variants.",
+      "Open Products → Add product. Enter a recognizable product name, unique SKU, price, stock quantity, and any description, images, tags, or variants. When publishing to Daraz, choose a category from the connected Daraz account and complete its required category fields; use direct HTTPS image URLs.",
       "Choose the company and target channels. A channel-bound product may require a SKU, category, and channel-specific image/variant requirements.",
       "Save the product. Review the sync status and any warning; a local save does not always mean a marketplace listing was created.",
       "Use search, company/platform/status/category filters, and sorting to locate listings. Select a row to use Edit, Delete, Push to Shopify, or Push to Daraz; double-click a row to edit it.",

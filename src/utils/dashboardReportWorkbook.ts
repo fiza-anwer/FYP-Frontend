@@ -215,6 +215,13 @@ export async function createDashboardReportWorkbook(
   const topProducts = analytics.top_products ?? [];
   const money = (value: number) => Number.isFinite(value) ? Number(value.toFixed(2)) : 0;
   const ordersByDay = analytics.orders_by_day ?? [];
+  const orderCountsByMonth = new Map<string, number>();
+  for (const order of orders) {
+    const month = order.created_at?.slice(0, 7);
+    if (month && /^\d{4}-\d{2}$/.test(month)) {
+      orderCountsByMonth.set(month, (orderCountsByMonth.get(month) ?? 0) + 1);
+    }
+  }
   const displayDate = (value: string) => {
     const parsed = new Date(`${value}T12:00:00`);
     return Number.isNaN(parsed.getTime())
@@ -260,7 +267,7 @@ export async function createDashboardReportWorkbook(
   ];
   const revenueSheet: CellValue[][] = [
     ["Period", "Orders", "Revenue (source amount; see Orders currency)"],
-    ...revenueRows.map((item) => [item.month, item.orders, money(item.revenue)]),
+    ...revenueRows.map((item) => [item.month, orderCountsByMonth.get(item.month) ?? 0, money(item.revenue)]),
   ];
   const dailySheet: CellValue[][] = [
     ["Date", "Orders"],

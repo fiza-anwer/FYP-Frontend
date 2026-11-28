@@ -67,6 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     sessionStorage.removeItem("tokenExpiresAt");
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem("tokenExpiresAt");
   }, []);
 
   useEffect(() => {
@@ -100,6 +101,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.removeItem(USER_KEY);
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem("tokenExpiresAt");
+      localStorage.removeItem(USER_KEY);
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem("tokenExpiresAt");
     }
   }, []);
 

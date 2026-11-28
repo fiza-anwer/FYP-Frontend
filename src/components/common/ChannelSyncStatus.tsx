@@ -23,7 +23,10 @@ export function getProductPushTargets(
   const fromProduct = (product.integration_slugs ?? []).filter(
     (s): s is ChannelSlug => s === "shopify" || s === "daraz"
   );
-  if (fromProduct.length > 0) {
+  const selectedOnly =
+    product.integration_scope === "selected" ||
+    (product.integration_scope === undefined && fromProduct.length > 0);
+  if (selectedOnly) {
     return fromProduct.filter((s) => activeSlugs.includes(s));
   }
 

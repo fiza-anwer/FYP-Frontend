@@ -27,6 +27,11 @@ const variants: Record<
     decor: "bg-white/15",
     spark: "#ffffff",
   },
+  amber: {
+    bg: "bg-gradient-to-br from-[#d97706] via-[#f59e0b] to-[#fbbf24]",
+    decor: "bg-white/15",
+    spark: "#ffffff",
+  },
 };
 
 export default function DashboardGradientKpi({

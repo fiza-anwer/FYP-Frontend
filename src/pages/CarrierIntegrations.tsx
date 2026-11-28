@@ -10,6 +10,16 @@ import Input from "../components/form/input/InputField";
 import Checkbox from "../components/form/input/Checkbox";
 import SetupFormShell, { SetupFormAside, SetupFormSection } from "../components/setup/SetupFormShell";
 
+function credentialsFormValues(credentials: Record<string, unknown> | undefined): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(credentials ?? {})) {
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      values[key] = String(value);
+    }
+  }
+  return values;
+}
+
 export default function CarrierIntegrations() {
   const [carriers, setCarriers] = useState<Array<{ id: string; name: string; slug: string; credentials_schema: IntegrationCredentialSchema[] }>>([]);
   const [carrierIntegrations, setCarrierIntegrations] = useState<CarrierIntegration[]>([]);
@@ -56,7 +66,7 @@ export default function CarrierIntegrations() {
   const openEdit = (ci: CarrierIntegration) => {
     setEditing(ci);
     setFormCarrierId(ci.carrier_id);
-    setFormCredentials(ci.credentials || {});
+    setFormCredentials(credentialsFormValues(ci.credentials));
     setFormActive(ci.status === 1);
     setFormVisible(true);
   };

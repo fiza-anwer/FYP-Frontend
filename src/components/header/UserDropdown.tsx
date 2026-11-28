@@ -25,13 +25,18 @@ export default function UserDropdown() {
       ? "UniSell"
       : "");
 
-  async function handleSignOut() {
+  function handleSignOut() {
     closeDropdown();
-    try {
-      await api<void>("/api/auth/sessions/current", { method: "DELETE" });
-    } catch (err) {
-      console.error("Could not revoke sign-out session:", err);
-    }
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    void api<void>("/api/auth/sessions/current", {
+      method: "DELETE",
+      signal: controller.signal,
+    })
+      .catch((err: unknown) => {
+        console.error("Could not revoke sign-out session:", err);
+      })
+      .finally(() => window.clearTimeout(timeout));
     logout();
     navigate("/signin", { replace: true });
   }

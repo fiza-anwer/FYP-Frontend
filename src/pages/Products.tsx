@@ -10,9 +10,18 @@ import {
   ProductPlatformLogos,
   getProductPushTargets,
 } from "../components/common/ChannelSyncStatus";
-import { tenantApi, type Product, type ProductVariant, type Company, type CompanyIntegration } from "../api/client";
+import {
+  tenantApi,
+  type Product,
+  type ProductVariant,
+  type Company,
+  type CompanyIntegration,
+  type DarazCategory,
+  type DarazCategoryAttribute,
+} from "../api/client";
 import Input from "../components/form/input/InputField";
 import Label from "../components/form/Label";
+import ProductTitleField from "../components/form/ProductTitleField";
 import TextArea from "../components/form/input/TextArea";
 import Radio from "../components/form/input/Radio";
 import Checkbox from "../components/form/input/Checkbox";
@@ -37,14 +46,15 @@ const SIZE_OPTIONS = ["XS", "S", "M", "L", "XL"];
 function companyWillSyncToStores(
   companyId: string,
   integrationSlugs: string[],
-  companyIntegrations: CompanyIntegration[]
+  companyIntegrations: CompanyIntegration[],
+  integrationScope: "all" | "selected" = integrationSlugs.length > 0 ? "selected" : "all"
 ): boolean {
   if (!companyId) return false;
   const active = companyIntegrations.filter(
     (ci) => (ci.company_id || "") === companyId && ci.status === 1
   );
   if (active.length === 0) return false;
-  if (integrationSlugs.length === 0) return true;
+  if (integrationScope === "all") return true;
   return integrationSlugs.some((slug) =>
     active.some((ci) => (ci.integration_slug || "") === slug)
   );
@@ -53,14 +63,19 @@ function companyWillSyncToStores(
 function darazTargetsForForm(
   companyId: string,
   integrationSlugs: string[],
-  companyIntegrations: CompanyIntegration[]
+  companyIntegrations: CompanyIntegration[],
+  integrationScope: "all" | "selected" = integrationSlugs.length > 0 ? "selected" : "all"
 ): boolean {
   if (!companyId) return false;
   const active = companyIntegrations.filter(
-    (ci) => (ci.company_id || "") === companyId && ci.status === 1 && ci.integration_slug === "daraz"
+    (ci) =>
+      (ci.company_id || "") === companyId &&
+      ci.status === 1 &&
+      ci.integration_slug === "daraz" &&
+      (!Array.isArray(ci.features) || ci.features.includes("products"))
   );
   if (active.length === 0) return false;
-  if (integrationSlugs.length === 0) return true;
+  if (integrationScope === "all") return true;
   return integrationSlugs.includes("daraz");
 }
 
@@ -73,13 +88,28 @@ function validateDarazImageUrls(images: string[]): string | null {
       return "One URL is a web page, not a photo. Right-click the product photo → Copy image address (should end with .jpg or .png).";
     }
     if (/\.(jpe?g|png)(\?|#|$)/i.test(u)) continue;
-    if (/slatic\.net|cdn\.shopify\.com|picsum\.photos|i\.imgur\.com/i.test(u)) continue;
+    if (/slatic\.net|cdn\.shopify\.com|picsum\.photos|i\.imgur\.com|cloudinary\.com/i.test(u)) continue;
     if (/bluestone\.com|\/jewell|\/collections\/|\/products\/[^/]+\/?(\?|$)/i.test(u)) {
       return "Use a direct image link (ends with .jpg or .png), not a jewellery shop page URL.";
     }
     return "Use a direct image link ending in .jpg or .png.";
   }
   return null;
+}
+
+function isRequiredDarazAttribute(attribute: DarazCategoryAttribute): boolean {
+  return (
+    attribute.is_mandatory === true ||
+    attribute.is_mandatory === 1 ||
+    attribute.is_mandatory === "1" ||
+    String(attribute.is_mandatory || "").toLowerCase() === "true"
+  );
+}
+
+function isDarazOuterIdAttribute(attribute: DarazCategoryAttribute): boolean {
+  return [attribute.name, attribute.label, attribute.en_name, attribute.id].some(
+    (value) => String(value || "").trim().toLowerCase().replace(/[\s_-]/g, "") === "outerid"
+  );
 }
 
 function emptyForm() {
@@ -97,7 +127,10 @@ function emptyForm() {
     tags: [] as string[],
     vendor: "",
     company_id: "" as string,
+    integration_scope: "all" as "all" | "selected",
     integration_slugs: [] as string[],
+    daraz_category_id: "",
+    daraz_attributes: {} as Record<string, string>,
     variants: [] as ProductVariant[],
   };
 }
@@ -125,9 +158,15 @@ export default function Products() {
   const [editingVariantIndex, setEditingVariantIndex] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyIntegrations, setCompanyIntegrations] = useState<CompanyIntegration[]>([]);
+  const [darazCategories, setDarazCategories] = useState<DarazCategory[]>([]);
+  const [darazCategoryAttributes, setDarazCategoryAttributes] = useState<DarazCategoryAttribute[]>([]);
+  const [darazCategoriesLoading, setDarazCategoriesLoading] = useState(false);
+  const [darazAttributesLoading, setDarazAttributesLoading] = useState(false);
+  const [darazMetadataError, setDarazMetadataError] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
   const [platformFilter, setPlatformFilter] = useState("");
   const [retryingKey, setRetryingKey] = useState<string | null>(null);
@@ -144,6 +183,14 @@ export default function Products() {
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [aiConfigLoading, setAiConfigLoading] = useState(false);
   const formContainerRef = useRef<HTMLDivElement>(null);
+  const productImageInputRef = useRef<HTMLInputElement>(null);
+  const formTargetsDaraz = darazTargetsForForm(
+    form.company_id,
+    form.integration_slugs,
+    companyIntegrations,
+    form.integration_scope
+  );
+  const requiresDarazListing = formTargetsDaraz && !editing?.daraz_synced;
 
   const load = useCallback(async () => {
     setError("");
@@ -212,6 +259,74 @@ export default function Products() {
   useEffect(() => {
     tenantApi.getCompanyIntegrations().then((res) => setCompanyIntegrations(res.company_integrations || [])).catch(() => setCompanyIntegrations([]));
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setDarazCategories([]);
+    setDarazMetadataError("");
+    if (!formVisible || !formTargetsDaraz || !form.company_id) {
+      setDarazCategoriesLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setDarazCategoriesLoading(true);
+    tenantApi
+      .getDarazCategories(form.company_id)
+      .then((response) => {
+        if (active) setDarazCategories(response.categories || []);
+      })
+      .catch((loadError) => {
+        if (active) {
+          setDarazMetadataError(
+            loadError instanceof Error ? loadError.message : "Could not load Daraz categories."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setDarazCategoriesLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [form.company_id, formTargetsDaraz, formVisible]);
+
+  useEffect(() => {
+    let active = true;
+    setDarazCategoryAttributes([]);
+    if (!formVisible || !formTargetsDaraz || !form.company_id || !form.daraz_category_id) {
+      setDarazAttributesLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setDarazMetadataError("");
+    setDarazAttributesLoading(true);
+    tenantApi
+      .getDarazCategoryAttributes(form.company_id, form.daraz_category_id)
+      .then((response) => {
+        if (active) setDarazCategoryAttributes(response.attributes || []);
+      })
+      .catch((loadError) => {
+        if (active) {
+          setDarazMetadataError(
+            loadError instanceof Error
+              ? loadError.message
+              : "Could not load required Daraz fields for this category."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setDarazAttributesLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [form.company_id, form.daraz_category_id, formTargetsDaraz, formVisible]);
 
   useEffect(() => {
     if (formVisible && formContainerRef.current) {
@@ -330,7 +445,12 @@ export default function Products() {
       tags: Array.isArray(p.tags) ? p.tags : [],
       vendor: p.vendor ?? "",
       company_id: p.company_id ?? "",
+      integration_scope:
+        p.integration_scope ??
+        (Array.isArray(p.integration_slugs) && p.integration_slugs.length > 0 ? "selected" : "all"),
       integration_slugs: Array.isArray(p.integration_slugs) ? p.integration_slugs : [],
+      daraz_category_id: p.daraz_category_id ?? "",
+      daraz_attributes: p.daraz_attributes ?? {},
       variants: singleVariant.map((variant) => ({
         ...variant,
         ...(variant.sku != null ? { sku: formatSku(variant.sku) } : {}),
@@ -345,12 +465,82 @@ export default function Products() {
     setEditingVariantIndex(null);
   };
 
+  const handleBrowseProductImages = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (files.length === 0) return;
+
+    const unsupported = files.find(
+      (file) => !["image/png", "image/jpeg", "image/webp"].includes(file.type)
+    );
+    if (unsupported) {
+      setError("Please select PNG, JPEG, or WebP images only.");
+      return;
+    }
+
+    const oversized = files.find((file) => file.size > 5 * 1024 * 1024);
+    if (oversized) {
+      setError(`"${oversized.name}" is larger than 5 MB.`);
+      return;
+    }
+
+    setError("");
+    setUploadingImage(true);
+    try {
+      const imageUrls = await Promise.all(
+        files.map(
+          (file) =>
+            new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = async () => {
+                try {
+                  const dataUrl = String(reader.result || "");
+                  const result = await tenantApi.uploadProductImage(dataUrl);
+                  resolve(result.url);
+                } catch (uploadError) {
+                  reject(uploadError);
+                }
+              };
+              reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
+              reader.readAsDataURL(file);
+            })
+        )
+      );
+      setForm((current) => ({
+        ...current,
+        images: [...current.images, ...imageUrls],
+      }));
+      setError("");
+    } catch (browseError) {
+      setError(browseError instanceof Error ? browseError.message : "Could not read the selected images.");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const toggleSize = (size: string) => {
     setForm((prev) => ({
       ...prev,
       sizes: prev.sizes.includes(size)
         ? prev.sizes.filter((s) => s !== size)
         : [...prev.sizes, size],
+    }));
+  };
+
+  const changeDarazCategory = (categoryId: string) => {
+    const category = darazCategories.find((item) => item.id === categoryId);
+    setForm((prev) => ({
+      ...prev,
+      daraz_category_id: categoryId,
+      daraz_attributes: {},
+      product_type: prev.product_type.trim() || category?.path || prev.product_type,
+    }));
+  };
+
+  const changeDarazAttribute = (name: string, value: string) => {
+    setForm((prev) => ({
+      ...prev,
+      daraz_attributes: { ...prev.daraz_attributes, [name]: value },
     }));
   };
 
@@ -392,7 +582,7 @@ export default function Products() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || uploadingImage) return;
     const title = form.title.trim();
     const standardizedTitle = formatTitleCase(title);
     if (!standardizedTitle) {
@@ -402,7 +592,8 @@ export default function Products() {
     const willSyncToStores = companyWillSyncToStores(
       form.company_id,
       form.integration_slugs,
-      companyIntegrations
+      companyIntegrations,
+      form.integration_scope
     );
     const categoryTrimmed = form.product_type.trim();
     if (willSyncToStores && !categoryTrimmed) {
@@ -415,7 +606,34 @@ export default function Products() {
       setError("SKU is required when publishing to Shopify/Daraz (Daraz uses it as Seller SKU).");
       return;
     }
-    const wantsDaraz = darazTargetsForForm(form.company_id, form.integration_slugs, companyIntegrations);
+    const wantsDaraz = darazTargetsForForm(
+      form.company_id,
+      form.integration_slugs,
+      companyIntegrations,
+      form.integration_scope
+    );
+    if (requiresDarazListing) {
+      if (darazCategoriesLoading || darazAttributesLoading) {
+        setError("Wait for Daraz categories and required fields to finish loading.");
+        return;
+      }
+      if (darazMetadataError) {
+        setError(darazMetadataError);
+        return;
+      }
+      if (!form.daraz_category_id) {
+        setError("Select a category from the connected Daraz account.");
+        return;
+      }
+      const missingAttributes = darazCategoryAttributes
+        .filter((attribute) => isRequiredDarazAttribute(attribute) && !isDarazOuterIdAttribute(attribute))
+        .filter((attribute) => !form.daraz_attributes[attribute.name]?.trim())
+        .map((attribute) => attribute.label || attribute.name);
+      if (missingAttributes.length > 0) {
+        setError(`Complete the required Daraz fields: ${missingAttributes.join(", ")}.`);
+        return;
+      }
+    }
     if (wantsDaraz) {
       const imgErr = validateDarazImageUrls(form.images);
       if (imgErr) {
@@ -439,7 +657,7 @@ export default function Products() {
         ...(stockQty != null && v.inventory_quantity == null ? { inventory_quantity: stockQty } : {}),
       }));
       if (editing) {
-        let variantsToSend: typeof variants | undefined = variants.length ? variants : undefined;
+        let variantsToSend: ProductVariant[] | undefined = variants.length ? variants : undefined;
         if (editingVariantIndex != null && editing.variants?.length) {
           const merged = editing.variants.map((v) => ({ ...v }));
           const updated = variants[0];
@@ -461,7 +679,10 @@ export default function Products() {
           sizes: form.sizes.length ? form.sizes : undefined,
           images: form.images.length ? form.images : undefined,
           tags: form.tags.length ? form.tags : undefined,
+          daraz_category_id: form.daraz_category_id || null,
+          daraz_attributes: form.daraz_attributes,
           integration_slugs: form.integration_slugs,
+          integration_scope: form.integration_scope,
           variants: variantsToSend,
         };
         const data = await tenantApi.updateProduct(editing.id, updatePayload) as Product & {
@@ -498,7 +719,10 @@ export default function Products() {
           images: form.images.length ? form.images : undefined,
           tags: form.tags.length ? form.tags : undefined,
           vendor: wantsDaraz ? "No Brand" : undefined,
+          daraz_category_id: form.daraz_category_id || undefined,
+          daraz_attributes: form.daraz_attributes,
           integration_slugs: form.integration_slugs,
+          integration_scope: form.integration_scope,
           source: "local",
           quantity: stockQty != null ? stockQty : undefined,
           variants: variants.length ? variants : undefined,
@@ -1154,19 +1378,22 @@ export default function Products() {
                     </h3>
                     <div className="space-y-4">
                       <div>
-                        <Label>Product title</Label>
-                        <Input
+                        <ProductTitleField
+                          label="Product title"
                           value={form.title}
-                          onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                          onChange={(title) => setForm((f) => ({ ...f, title }))}
                           placeholder="e.g. Classic Cotton T-Shirt"
-                          className="mt-1.5"
-                          required
                         />
                       </div>
                       <div>
                         <Label>
-                          Category (Shopify product type + Daraz category)
-                          {companyWillSyncToStores(form.company_id, form.integration_slugs, companyIntegrations) && (
+                          Product category / Shopify product type
+                          {companyWillSyncToStores(
+                            form.company_id,
+                            form.integration_slugs,
+                            companyIntegrations,
+                            form.integration_scope
+                          ) && (
                             <span className="ml-1 text-rose-600 dark:text-rose-400">*</span>
                           )}
                         </Label>
@@ -1176,7 +1403,12 @@ export default function Products() {
                           placeholder="e.g. Jewellery, T-Shirts, Mobile Accessories"
                           className="mt-1.5"
                           list="category-suggestions"
-                          required={companyWillSyncToStores(form.company_id, form.integration_slugs, companyIntegrations)}
+                          required={companyWillSyncToStores(
+                            form.company_id,
+                            form.integration_slugs,
+                            companyIntegrations,
+                            form.integration_scope
+                          )}
                         />
                         <datalist id="category-suggestions">
                           <option value="Jewellery" />
@@ -1191,13 +1423,18 @@ export default function Products() {
                           <option value="Accessories" />
                         </datalist>
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          Same value is sent to Shopify (product type) and used to pick a Daraz category. Required when the company has stores connected.
+                          Used by Shopify as product type. Choose the exact Daraz category in the Daraz listing section.
                         </p>
                       </div>
                       <div>
                         <Label>
                           SKU
-                          {companyWillSyncToStores(form.company_id, form.integration_slugs, companyIntegrations) && (
+                          {companyWillSyncToStores(
+                            form.company_id,
+                            form.integration_slugs,
+                            companyIntegrations,
+                            form.integration_scope
+                          ) && (
                             <span className="ml-1 text-rose-600 dark:text-rose-400">*</span>
                           )}
                         </Label>
@@ -1206,7 +1443,12 @@ export default function Products() {
                           onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))}
                           placeholder="e.g. LP789-EDP50ML"
                           className="mt-1.5"
-                          required={companyWillSyncToStores(form.company_id, form.integration_slugs, companyIntegrations)}
+                          required={companyWillSyncToStores(
+                            form.company_id,
+                            form.integration_slugs,
+                            companyIntegrations,
+                            form.integration_scope
+                          )}
                         />
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                           Used as the SKU on Shopify variants and as the Daraz Seller SKU.
@@ -1234,7 +1476,14 @@ export default function Products() {
                               value={form.company_id}
                               onChange={(e) => {
                                 const v = e.target.value;
-                                setForm((f) => ({ ...f, company_id: v, integration_slugs: [] }));
+                                setForm((f) => ({
+                                  ...f,
+                                  company_id: v,
+                                  integration_scope: "all",
+                                  integration_slugs: [],
+                                  daraz_category_id: "",
+                                  daraz_attributes: {},
+                                }));
                               }}
                               className="mt-1.5 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 shadow-sm focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
                             >
@@ -1265,8 +1514,8 @@ export default function Products() {
                                     <input
                                       type="radio"
                                       name="integration_scope"
-                                      checked={form.integration_slugs.length === 0}
-                                      onChange={() => setForm((f) => ({ ...f, integration_slugs: [] }))}
+                                      checked={form.integration_scope === "all"}
+                                      onChange={() => setForm((f) => ({ ...f, integration_scope: "all", integration_slugs: [] }))}
                                       className="h-4 w-4 border-gray-300 text-sky-600 focus:ring-sky-500"
                                     />
                                     <span className="text-sm">All platforms (all stores for this company)</span>
@@ -1275,13 +1524,22 @@ export default function Products() {
                                     <input
                                       type="radio"
                                       name="integration_scope"
-                                      checked={form.integration_slugs.length > 0}
-                                      onChange={() => setForm((f) => ({ ...f, integration_slugs: integrationsForCompany.map((i) => i.integration_slug || "").filter(Boolean) }))}
+                                      checked={form.integration_scope === "selected"}
+                                      onChange={() =>
+                                        setForm((f) => ({
+                                          ...f,
+                                          integration_scope: "selected",
+                                          integration_slugs:
+                                            f.integration_slugs.length > 0
+                                              ? f.integration_slugs
+                                              : integrationsForCompany.map((i) => i.integration_slug || "").filter(Boolean),
+                                        }))
+                                      }
                                       className="h-4 w-4 border-gray-300 text-sky-600 focus:ring-sky-500"
                                     />
                                     <span className="text-sm">Only selected platforms:</span>
                                   </label>
-                                  {form.integration_slugs.length > 0 && (
+                                  {form.integration_scope === "selected" && (
                                     <div className="ml-6 flex flex-wrap gap-3">
                                       {integrationsForCompany.map((ci) => (
                                         <label key={ci.id} className="flex items-center gap-2">
@@ -1293,8 +1551,8 @@ export default function Products() {
                                               if (!slug) return;
                                               setForm((f) =>
                                                 e.target.checked
-                                                  ? { ...f, integration_slugs: [...f.integration_slugs, slug] }
-                                                  : { ...f, integration_slugs: f.integration_slugs.filter((s) => s !== slug) }
+                                                  ? { ...f, integration_scope: "selected", integration_slugs: [...new Set([...f.integration_slugs, slug])] }
+                                                  : { ...f, integration_scope: "selected", integration_slugs: f.integration_slugs.filter((s) => s !== slug) }
                                               );
                                             }}
                                             className="h-4 w-4 rounded border-gray-300 text-sky-600 focus:ring-sky-500"
@@ -1303,6 +1561,11 @@ export default function Products() {
                                         </label>
                                       ))}
                                     </div>
+                                  )}
+                                  {form.integration_scope === "selected" && form.integration_slugs.length === 0 && (
+                                    <p className="ml-6 text-xs text-gray-500 dark:text-gray-400">
+                                      No platforms selected; this product will be saved locally only.
+                                    </p>
                                   )}
                                 </div>
                               </div>
@@ -1323,8 +1586,8 @@ export default function Products() {
                                 <input
                                   type="radio"
                                   name="integration_scope_edit"
-                                  checked={form.integration_slugs.length === 0}
-                                  onChange={() => setForm((f) => ({ ...f, integration_slugs: [] }))}
+                                  checked={form.integration_scope === "all"}
+                                  onChange={() => setForm((f) => ({ ...f, integration_scope: "all", integration_slugs: [] }))}
                                   className="h-4 w-4 border-gray-300 text-sky-600 focus:ring-sky-500"
                                 />
                                 <span className="text-sm">All platforms</span>
@@ -1333,13 +1596,22 @@ export default function Products() {
                                 <input
                                   type="radio"
                                   name="integration_scope_edit"
-                                  checked={form.integration_slugs.length > 0}
-                                  onChange={() => setForm((f) => ({ ...f, integration_slugs: integrationsForCompany.map((i) => i.integration_slug || "").filter(Boolean) }))}
+                                  checked={form.integration_scope === "selected"}
+                                  onChange={() =>
+                                    setForm((f) => ({
+                                      ...f,
+                                      integration_scope: "selected",
+                                      integration_slugs:
+                                        f.integration_slugs.length > 0
+                                          ? f.integration_slugs
+                                          : integrationsForCompany.map((i) => i.integration_slug || "").filter(Boolean),
+                                    }))
+                                  }
                                   className="h-4 w-4 border-gray-300 text-sky-600 focus:ring-sky-500"
                                 />
                                 <span className="text-sm">Only selected:</span>
                               </label>
-                              {form.integration_slugs.length > 0 && (
+                              {form.integration_scope === "selected" && (
                                 <div className="ml-6 flex flex-wrap gap-3">
                                   {integrationsForCompany.map((ci) => (
                                     <label key={ci.id} className="flex items-center gap-2">
@@ -1351,8 +1623,8 @@ export default function Products() {
                                           if (!slug) return;
                                           setForm((f) =>
                                             e.target.checked
-                                              ? { ...f, integration_slugs: [...f.integration_slugs, slug] }
-                                              : { ...f, integration_slugs: f.integration_slugs.filter((s) => s !== slug) }
+                                              ? { ...f, integration_scope: "selected", integration_slugs: [...new Set([...f.integration_slugs, slug])] }
+                                              : { ...f, integration_scope: "selected", integration_slugs: f.integration_slugs.filter((s) => s !== slug) }
                                           );
                                         }}
                                         className="h-4 w-4 rounded border-gray-300 text-sky-600 focus:ring-sky-500"
@@ -1362,12 +1634,175 @@ export default function Products() {
                                   ))}
                                 </div>
                               )}
+                              {form.integration_scope === "selected" && form.integration_slugs.length === 0 && (
+                                <p className="ml-6 text-xs text-gray-500 dark:text-gray-400">
+                                  No platforms selected; this product will be saved locally only.
+                                </p>
+                              )}
                             </div>
                           </div>
                         );
                       })()}
                     </div>
                   </section>
+
+                  {formTargetsDaraz && (
+                    <section className="rounded-xl border border-orange-100 bg-orange-50/40 p-5 dark:border-orange-900/50 dark:bg-orange-950/10">
+                      <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-orange-800 dark:text-orange-300">
+                        Daraz listing
+                      </h3>
+                      <p className="mb-4 text-xs text-gray-600 dark:text-gray-400">
+                        Select the exact Daraz category. Required fields load from Daraz; Outer ID is automatically set to the product SKU.
+                      </p>
+                      {editing?.daraz_synced && (
+                        <p className="mb-4 rounded-lg bg-white/70 p-3 text-xs text-gray-600 dark:bg-gray-900/50 dark:text-gray-400">
+                          This product is already on Daraz. Existing listing categories and attributes cannot be changed from UniSell.
+                        </p>
+                      )}
+                      <div>
+                        <Label>
+                          Daraz category
+                          {requiresDarazListing && (
+                            <span className="ml-1 text-rose-600 dark:text-rose-400">*</span>
+                          )}
+                        </Label>
+                        <select
+                          value={form.daraz_category_id}
+                          onChange={(event) => changeDarazCategory(event.target.value)}
+                          disabled={darazCategoriesLoading || Boolean(editing?.daraz_synced)}
+                          className="mt-1.5 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 shadow-sm focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+                        >
+                          <option value="">
+                            {darazCategoriesLoading ? "Loading Daraz categories…" : "Select a Daraz category"}
+                          </option>
+                          {darazCategories.map((category) => (
+                            <option key={category.id} value={category.id}>
+                              {category.path}
+                            </option>
+                          ))}
+                        </select>
+                        {darazCategories.length === 0 && !darazCategoriesLoading && !darazMetadataError && (
+                          <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                            No categories were returned by Daraz for this company.
+                          </p>
+                        )}
+                      </div>
+                      {darazMetadataError && (
+                        <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-300" role="alert">
+                          {darazMetadataError}
+                        </p>
+                      )}
+                      {darazAttributesLoading && (
+                        <p className="mt-3 text-sm text-gray-600 dark:text-gray-400" role="status">
+                          Loading required fields for this category…
+                        </p>
+                      )}
+                      {form.daraz_category_id &&
+                        !darazAttributesLoading &&
+                        darazCategoryAttributes.filter(
+                          (attribute) =>
+                            isRequiredDarazAttribute(attribute) &&
+                            !isDarazOuterIdAttribute(attribute)
+                        ).length === 0 && (
+                          <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
+                            Daraz returned no additional required fields for this category.
+                          </p>
+                        )}
+                      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                        {darazCategoryAttributes
+                          .filter(
+                            (attribute) =>
+                              isRequiredDarazAttribute(attribute) &&
+                              !isDarazOuterIdAttribute(attribute)
+                          )
+                          .map((attribute) => {
+                            const value = form.daraz_attributes[attribute.name] || "";
+                            const multiSelect = /multiSelect/i.test(attribute.input_type || "");
+                            const required = requiresDarazListing;
+                            if (attribute.options.length > 0 && multiSelect) {
+                              const selected = new Set(
+                                value.split(",").map((item) => item.trim()).filter(Boolean)
+                              );
+                              return (
+                                <fieldset key={attribute.name} className="sm:col-span-2">
+                                  <legend className="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                                    {attribute.label || attribute.name}
+                                    {required && <span className="ml-1 text-rose-600">*</span>}
+                                  </legend>
+                                  <div className="flex flex-wrap gap-3">
+                                    {attribute.options.map((option, optionIndex) => (
+                                      <label key={`${attribute.name}-${option.value}-${optionIndex}`} className="flex items-center gap-2 text-sm">
+                                        <input
+                                          type="checkbox"
+                                          checked={selected.has(option.value)}
+                                          disabled={Boolean(editing?.daraz_synced)}
+                                          onChange={(event) =>
+                                            setForm((previous) => {
+                                              const values = new Set(
+                                                (previous.daraz_attributes[attribute.name] || "")
+                                                  .split(",")
+                                                  .map((item) => item.trim())
+                                                  .filter(Boolean)
+                                              );
+                                              if (event.target.checked) values.add(option.value);
+                                              else values.delete(option.value);
+                                              return {
+                                                ...previous,
+                                                daraz_attributes: {
+                                                  ...previous.daraz_attributes,
+                                                  [attribute.name]: [...values].join(","),
+                                                },
+                                              };
+                                            })
+                                          }
+                                          className="h-4 w-4 rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+                                        />
+                                        {option.label}
+                                      </label>
+                                    ))}
+                                  </div>
+                                </fieldset>
+                              );
+                            }
+                            return (
+                              <div key={attribute.name}>
+                                <Label>
+                                  {attribute.label || attribute.name}
+                                  {required && <span className="ml-1 text-rose-600 dark:text-rose-400">*</span>}
+                                </Label>
+                                {attribute.options.length > 0 ? (
+                                  <SelectField
+                                    value={value}
+                                    onChange={(event) =>
+                                      changeDarazAttribute(attribute.name, event.target.value)
+                                    }
+                                    disabled={Boolean(editing?.daraz_synced)}
+                                    className="mt-1.5 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 shadow-sm focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+                                  >
+                                    <option value="">Select an option</option>
+                                    {attribute.options.map((option, optionIndex) => (
+                                      <option key={`${attribute.name}-${option.value}-${optionIndex}`} value={option.value}>
+                                        {option.label}
+                                      </option>
+                                    ))}
+                                  </SelectField>
+                                ) : (
+                                  <Input
+                                    type={/numeric|number/i.test(attribute.input_type || "") ? "number" : "text"}
+                                    value={value}
+                                    onChange={(event) =>
+                                      changeDarazAttribute(attribute.name, event.target.value)
+                                    }
+                                    disabled={Boolean(editing?.daraz_synced)}
+                                    className="mt-1.5"
+                                  />
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </section>
+                  )}
 
                   <section className="rounded-xl border border-gray-100 bg-gray-50/50 p-5 dark:border-gray-800 dark:bg-gray-800/30">
                     <Label>Description</Label>
@@ -1388,6 +1823,54 @@ export default function Products() {
                       One URL per line. Must be a direct photo link (ends with .jpg or .png), not a
                       shop page. Tip: right‑click the photo → Copy image address.
                     </p>
+                    <div className="mb-3 flex items-center gap-3">
+                      <input
+                        ref={productImageInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        multiple
+                        disabled={uploadingImage}
+                        className="sr-only"
+                        onChange={handleBrowseProductImages}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingImage}
+                        onClick={() => productImageInputRef.current?.click()}
+                        className="rounded-lg border border-brand-500 px-3 py-2 text-sm font-medium text-brand-600 hover:bg-brand-50 disabled:opacity-60 dark:hover:bg-brand-500/10"
+                      >
+                        Browse
+                      </button>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        {uploadingImage ? "Uploading image(s)…" : "PNG, JPG, or WebP, up to 5 MB each"}
+                      </span>
+                    </div>
+                    {form.images.length > 0 && (
+                      <div className="mb-3 grid grid-cols-3 gap-3 sm:grid-cols-4">
+                        {form.images.map((image, index) =>
+                          <div key={`${index}-${image.slice(0, 30)}`} className="relative">
+                            <img
+                              src={image}
+                              alt={`Product preview ${index + 1}`}
+                              className="h-24 w-full rounded-lg border border-gray-200 object-cover dark:border-gray-700"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((current) => ({
+                                  ...current,
+                                  images: current.images.filter((_, imageIndex) => imageIndex !== index),
+                                }))
+                              }
+                              className="absolute right-1 top-1 rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-gray-700 shadow"
+                              aria-label="Remove selected image"
+                            >
+                              x
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <TextArea
                       value={form.images.join("\n")}
                       onChange={(v) =>
@@ -1417,7 +1900,7 @@ export default function Products() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || uploadingImage}
                   className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-sky-700 disabled:opacity-60 dark:bg-sky-500 dark:hover:bg-sky-600"
                 >
                   {saving ? "Saving…" : "Save"}

@@ -35,6 +35,11 @@ function buildColumns(): DataGridColumn<OrderWithConsignment>[] {
     { key: "order_number", label: "Order #", render: (v) => <span className="font-medium text-gray-900 dark:text-white">{String(v ?? "—")}</span> },
     { key: "email", label: "Email" },
     {
+      key: "phone",
+      label: "Phone",
+      render: (_, row) => row.address?.phone || <span className="text-gray-400">—</span>,
+    },
+    {
       key: "address",
       label: "Shipping address",
       render: (_, row) => {
@@ -44,9 +49,24 @@ function buildColumns(): DataGridColumn<OrderWithConsignment>[] {
         return <span className="text-sm text-gray-700 dark:text-gray-300" title={parts.join(", ")}>{parts.join(", ") || "—"}</span>;
       },
     },
-    { key: "total", label: "Total", render: (v) => (typeof v === "number" ? v.toFixed(2) : v ?? "—") },
-    { key: "financial_status", label: "Financial", render: (v) => v || "—" },
-    { key: "fulfillment_status", label: "Fulfillment", render: (v) => (v ? <span className={v === "fulfilled" ? "text-green-600 dark:text-green-400 font-medium" : ""}>{v}</span> : "—") },
+    {
+      key: "total",
+      label: "Total",
+      render: (v) => (typeof v === "number" ? v.toFixed(2) : typeof v === "string" ? v : "—"),
+    },
+    {
+      key: "financial_status",
+      label: "Financial",
+      render: (v) => (typeof v === "string" && v ? v : "—"),
+    },
+    {
+      key: "fulfillment_status",
+      label: "Fulfillment",
+      render: (v) =>
+        typeof v === "string" && v ? (
+          <span className={v === "fulfilled" ? "text-green-600 dark:text-green-400 font-medium" : ""}>{v}</span>
+        ) : "—",
+    },
     { key: "created_at", label: "Date", render: (v) => formatDate(String(v ?? "")) },
     { key: "order_status", label: "Order status", render: (_, row) => statusBadge(row.status) },
     { key: "platform", label: "Platform", render: (_, row) => <OrderPlatformLogos order={row} /> },
@@ -224,7 +244,8 @@ export default function Orders() {
   };
 
   const selectedOrders = ordersToShow.filter((o) => selectedIds.has(o.id));
-  const selectedWithAddress = selectedOrders.filter(hasValidAddress).map((o) => o.id);
+  const selectedOrdersWithAddress = selectedOrders.filter(hasValidAddress);
+  const selectedWithAddress = selectedOrdersWithAddress.map((o) => o.id);
   const selectedWithoutAddress = selectedOrders.filter((o) => !hasValidAddress(o));
 
   const firstSelectedWithAddress = selectedOrders.find(hasValidAddress);
@@ -264,38 +285,38 @@ export default function Orders() {
         carrier_integration_id: consignmentCarrierId,
         carrier_service_id: consignmentServiceId,
       });
+      let responseError = "";
       if (res.errors?.length) {
-        setError(
-          res.errors
-            .map((x) => {
-              const msg = String(x.error || "").replace(/<\s*\/?\s*html[\s\S]*/i, "").trim();
-              const short = /Huawei WAF|Leopard’s side|use Leopard|not DHL|domestic Pakistan/i.test(
-                msg
-              )
-                ? msg.slice(0, 280)
-                : /No product available for this route/i.test(msg)
-                  ? "DHL has no service for this route. For Pakistan → Pakistan use Leopard Courier."
+        responseError = res.errors
+          .map((x) => {
+            const msg = String(x.error || "").replace(/<\s*\/?\s*html[\s\S]*/i, "").trim();
+            const short = /Huawei WAF|Leopard’s side|use Leopard|not DHL|domestic Pakistan/i.test(
+              msg
+            )
+              ? msg.slice(0, 280)
+              : /No product available for this route/i.test(msg)
+                ? "DHL has no service for this route. For Pakistan → Pakistan use Leopard Courier."
                 : /502|404|Bad Gateway|HTML error page|temporarily unavailable|down or unreachable|Cannot reach Leopard|fetch failed|timed out|ETIMEDOUT/i.test(
-                      msg
-                    )
+                    msg
+                  )
                   ? "Cannot reach Leopard courier right now. Retry in a minute — their API may be briefly unreachable."
                   : msg.slice(0, 200) || "Consignment failed";
-              return `${String(x.order_id).slice(-6)}: ${short}`;
-            })
-            .join("; ")
-        );
+            return `${String(x.order_id).slice(-6)}: ${short}`;
+          })
+          .join("; ");
       }
       if (res.created > 0) {
         setConsignmentSuccessCount(res.created);
         setConsignmentCarrierId("");
         setConsignmentServiceId("");
         setSelectedIds(new Set());
-        await load();
         setTimeout(() => setConsignmentSuccessCount(null), 5000);
       }
+      if (res.created > 0) await load();
       if (selectedWithoutAddress.length > 0) {
-        setError(`${selectedWithoutAddress.length} order(s) have no shipping address and were excluded. Add an address to ship them.`);
+        responseError = `${selectedWithoutAddress.length} order(s) have no shipping address and were excluded. Add an address to ship them.`;
       }
+      if (responseError) setError(responseError);
       setConsignmentModalOpen(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Create consignment failed");

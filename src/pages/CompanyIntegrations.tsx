@@ -19,6 +19,16 @@ function errorMessage(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
 }
 
+function credentialsFormValues(credentials: Record<string, unknown> | undefined): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(credentials ?? {})) {
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      values[key] = String(value);
+    }
+  }
+  return values;
+}
+
 export default function CompanyIntegrations() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [integrations, setIntegrations] = useState<Array<{ id: string; name: string; slug: string; credentials_schema: IntegrationCredentialSchema[] }>>([]);
@@ -96,7 +106,7 @@ export default function CompanyIntegrations() {
     setEditing(ci);
     setFormCompanyId(ci.company_id || "");
     setFormIntegrationId(ci.integration_id);
-    setFormCredentials(ci.credentials || {});
+    setFormCredentials(credentialsFormValues(ci.credentials));
     const isDaraz = ci.integration_slug === "daraz";
     const connected =
       isDaraz &&

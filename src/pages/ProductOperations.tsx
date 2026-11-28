@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import SelectField from "../components/form/SelectField";
 import PageBreadcrumb from "../components/common/PageBreadCrumb";
 import PageMeta from "../components/common/PageMeta";
@@ -6,6 +6,7 @@ import StickyToolbar from "../components/common/StickyToolbar";
 import DataGrid, { type DataGridColumn } from "../components/common/DataGrid";
 import { tenantApi, type Product } from "../api/client";
 import Label from "../components/form/Label";
+import ProductTitleField from "../components/form/ProductTitleField";
 import Input from "../components/form/input/InputField";
 import TextArea from "../components/form/input/TextArea";
 import Radio from "../components/form/input/Radio";
@@ -60,6 +61,8 @@ export default function ProductOperations() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const productImageInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -132,6 +135,59 @@ export default function ProductOperations() {
     setEditing(null);
   };
 
+  const handleBrowseProductImages = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (files.length === 0) return;
+
+    const unsupported = files.find(
+      (file) => !["image/png", "image/jpeg", "image/webp"].includes(file.type)
+    );
+    if (unsupported) {
+      setError("Please select PNG, JPEG, or WebP images only.");
+      return;
+    }
+
+    const oversized = files.find((file) => file.size > 5 * 1024 * 1024);
+    if (oversized) {
+      setError(`"${oversized.name}" is larger than 5 MB.`);
+      return;
+    }
+
+    setError("");
+    setUploadingImage(true);
+    try {
+      const imageUrls = await Promise.all(
+        files.map(
+          (file) =>
+            new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = async () => {
+                try {
+                  const dataUrl = String(reader.result || "");
+                  const result = await tenantApi.uploadProductImage(dataUrl);
+                  resolve(result.url);
+                } catch (uploadError) {
+                  reject(uploadError);
+                }
+              };
+              reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
+              reader.readAsDataURL(file);
+            })
+        )
+      );
+      setForm((current) => ({
+        ...current,
+        images: [...current.images, ...imageUrls],
+      }));
+      setError("");
+    } catch (browseError) {
+      setError(browseError instanceof Error ? browseError.message : "Could not read the selected images.");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const toggleSize = (size: string) => {
     setForm((prev) => ({
       ...prev,
@@ -143,6 +199,7 @@ export default function ProductOperations() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || uploadingImage) return;
     const title = form.title.trim();
     if (!title) {
       setError("Product name is required.");
@@ -215,7 +272,7 @@ export default function ProductOperations() {
       key: "price",
       label: "Price",
       align: "right",
-      render: (v, row) => {
+      render: (_, row) => {
         const p = typeof row.price === "number" ? row.price : null;
         const old = typeof row.price_old === "number" ? row.price_old : null;
         if (p != null && old != null) return <span>{p.toFixed(2)} <span className="text-gray-400 line-through text-xs">{old.toFixed(2)}</span></span>;
@@ -286,7 +343,7 @@ export default function ProductOperations() {
                   <button
                     type="submit"
                     form="product-form"
-                    disabled={saving}
+                    disabled={saving || uploadingImage}
                     className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-sky-700 disabled:opacity-60 dark:bg-sky-500 dark:hover:bg-sky-600"
                   >
                     {saving ? "Saving…" : "Save"}
@@ -395,13 +452,11 @@ export default function ProductOperations() {
                     </h3>
                     <div className="space-y-4">
                       <div>
-                        <Label>Name</Label>
-                        <Input
+                        <ProductTitleField
+                          label="Name"
                           value={form.title}
-                          onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                          onChange={(title) => setForm((f) => ({ ...f, title }))}
                           placeholder="e.g. Classic Cotton T-Shirt"
-                          className="mt-1.5"
-                          required
                         />
                       </div>
                       <div>
@@ -479,8 +534,56 @@ export default function ProductOperations() {
                       Product images
                     </h3>
                     <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-                      Add image URLs (one per line) or leave empty. Image upload can be added later.
+                      Add image URLs (one per line) or upload images from your device.
                     </p>
+                    <div className="mb-3 flex items-center gap-3">
+                      <input
+                        ref={productImageInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        multiple
+                        disabled={uploadingImage}
+                        className="sr-only"
+                        onChange={handleBrowseProductImages}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingImage}
+                        onClick={() => productImageInputRef.current?.click()}
+                        className="rounded-lg border border-brand-500 px-3 py-2 text-sm font-medium text-brand-600 hover:bg-brand-50 disabled:opacity-60 dark:hover:bg-brand-500/10"
+                      >
+                        Browse
+                      </button>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        {uploadingImage ? "Uploading image(s)…" : "PNG, JPG, or WebP, up to 5 MB each"}
+                      </span>
+                    </div>
+                    {form.images.length > 0 && (
+                      <div className="mb-3 grid grid-cols-3 gap-3 sm:grid-cols-4">
+                        {form.images.map((image, index) =>
+                          <div key={`${index}-${image.slice(0, 30)}`} className="relative">
+                            <img
+                              src={image}
+                              alt={`Product preview ${index + 1}`}
+                              className="h-24 w-full rounded-lg border border-gray-200 object-cover dark:border-gray-700"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((current) => ({
+                                  ...current,
+                                  images: current.images.filter((_, imageIndex) => imageIndex !== index),
+                                }))
+                              }
+                              className="absolute right-1 top-1 rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-gray-700 shadow"
+                              aria-label="Remove selected image"
+                            >
+                              x
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <TextArea
                       value={form.images.join("\n")}
                       onChange={(v) =>

@@ -113,7 +113,7 @@ export async function openConsignmentLabel(
 
 let onUnauthorized: (() => void) | null = null;
 
-export function setOnUnauthorized(fn: () => void) {
+export function setOnUnauthorized(fn: (() => void) | null) {
   onUnauthorized = fn;
 }
 
@@ -342,8 +342,6 @@ export type Consignment = {
   label_url: string | null;
   tracking_url: string | null;
   status?: string;
-  carrier_name?: string;
-  carrier_service_name?: string;
   created_at?: string;
   updated_at?: string;
 };
@@ -354,9 +352,26 @@ export type ProductVariant = {
   title?: string;
   option1?: string;
   option2?: string;
-  price?: number;
+  price?: number | null;
   price_old?: number;
   inventory_quantity?: number;
+};
+
+export type DarazCategory = {
+  id: string;
+  path: string;
+};
+
+export type DarazCategoryAttribute = {
+  name: string;
+  label: string;
+  en_name?: string;
+  id?: string;
+  input_type?: string;
+  attribute_type?: string;
+  is_mandatory?: boolean | number | string;
+  is_sale_prop?: boolean | number;
+  options: Array<{ name: string; label: string; value: string }>;
 };
 
 export type Product = {
@@ -367,6 +382,8 @@ export type Product = {
   title: string;
   sku?: string | null;
   product_type?: string | null;
+  daraz_category_id?: string | null;
+  daraz_attributes?: Record<string, string>;
   status?: string;
   source?: string;
   price?: number | null;
@@ -385,6 +402,7 @@ export type Product = {
   images?: string[];
   tags?: string[];
   vendor?: string | null;
+  integration_scope?: "all" | "selected";
   integration_slugs?: string[];
   variants?: ProductVariant[];
   variant_count?: number;
@@ -418,6 +436,7 @@ export type CarrierIntegration = {
   carrier_slug?: string;
   credentials?: Record<string, unknown>;
   credentials_schema?: IntegrationCredentialSchema[];
+  status?: number;
   created_at?: string;
   updated_at?: string;
 };
@@ -501,6 +520,11 @@ export const authApi = {
 
 // Tenant API
 export const tenantApi = {
+  uploadProductImage: (image: string) =>
+    api<{ url: string }>("/api/tenant/products/images/upload", {
+      method: "POST",
+      body: JSON.stringify({ image }),
+    }),
   getDashboardAnalytics: (params?: { start_date?: string; end_date?: string; include_orders?: boolean }) => {
     const search = new URLSearchParams();
     if (params?.start_date) search.set("start_date", params.start_date);
@@ -657,6 +681,18 @@ export const tenantApi = {
     invalidateProductsCache();
     return result;
   },
+  getDarazCategories: (companyId: string) => {
+    const query = new URLSearchParams({ company_id: companyId });
+    return api<{ categories: DarazCategory[] }>(
+      `/api/tenant/products/daraz/categories?${query.toString()}`
+    );
+  },
+  getDarazCategoryAttributes: (companyId: string, categoryId: string) => {
+    const query = new URLSearchParams({ company_id: companyId });
+    return api<{ attributes: DarazCategoryAttribute[] }>(
+      `/api/tenant/products/daraz/categories/${encodeURIComponent(categoryId)}/attributes?${query.toString()}`
+    );
+  },
   createProduct: async (body: {
     title: string;
     company_id?: string;
@@ -676,9 +712,12 @@ export const tenantApi = {
     images?: string[];
     tags?: string[];
     vendor?: string;
+    integration_scope?: "all" | "selected";
     integration_slugs?: string[];
     quantity?: number;
     variants?: ProductVariant[];
+    daraz_category_id?: string | null;
+    daraz_attributes?: Record<string, string>;
   }) => {
     const product = await api<Product>("/api/tenant/products", {
       method: "POST",
@@ -707,8 +746,11 @@ export const tenantApi = {
       images?: string[];
       tags?: string[];
       vendor?: string;
+      integration_scope?: "all" | "selected";
       integration_slugs?: string[];
       variants?: ProductVariant[];
+      daraz_category_id?: string | null;
+      daraz_attributes?: Record<string, string>;
     }
   ) => {
     const product = await api<Product>(`/api/tenant/products/${id}`, {
@@ -754,6 +796,11 @@ export const tenantApi = {
     }>("/api/tenant/products/ai-generate", {
       method: "POST",
       body: JSON.stringify({ keywords, model: model || undefined }),
+    }),
+  suggestEnglishProductName: (title: string) =>
+    api<{ title: string; model_used?: string }>("/api/tenant/products/suggest-english-title", {
+      method: "POST",
+      body: JSON.stringify({ title }),
     }),
   getInventory: (params?: {
     company_id?: string;
