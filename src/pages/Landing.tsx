@@ -36,7 +36,7 @@ export default function Landing() {
           <div className="preview-note"><span className="preview-live-dot" /> YOUR OPERATIONS, AT A GLANCE</div>
           <div className="landing-preview">
             <div className="preview-topbar">
-              <div className="preview-brand"><img src="/images/logo/logo-admin.svg" alt="UniSell" /><span className="preview-divider" /> <span className="preview-section-name">Overview</span></div>
+              <div className="preview-brand"><img src="/images/logo/logo-icon.svg" alt="" /><span className="preview-brand-name">UniSell</span><span className="preview-divider" /> <span className="preview-section-name">Overview</span></div>
               <div className="preview-account"><span className="preview-account-dot">A</span><span>Atlas Goods</span><span className="preview-chevron">&#8964;</span></div>
             </div>
             <div className="preview-content">

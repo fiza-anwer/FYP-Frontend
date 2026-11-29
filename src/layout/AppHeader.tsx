@@ -123,10 +123,10 @@ const AppHeader: React.FC = () => {
                   {displayName}
                 </span>
               ) : (
-                <>
-                  <img className="dark:hidden" src="./images/logo/logo.svg" alt="Logo" />
-                  <img className="hidden dark:block" src="./images/logo/logo-dark.svg" alt="Logo" />
-                </>
+                <span className="flex items-center gap-2 text-xl font-bold text-gray-900 dark:text-white">
+                  <img src="/images/logo/logo-icon.svg" alt="" width={32} height={32} />
+                  UniSell
+                </span>
               )}
             </Link>
           </div>

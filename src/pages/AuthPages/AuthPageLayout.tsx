@@ -11,8 +11,6 @@ export default function AuthLayout({
   /** unisell = tenant signup/login; admin = superadmin sign-in panel */
   brand?: "unisell" | "admin";
 }) {
-  const logoSrc =
-    brand === "admin" ? "/images/logo/auth-logo-admin.svg" : "/images/logo/auth-logo.svg";
   const tagline =
     brand === "admin"
       ? "Platform administration portal"
@@ -26,14 +24,14 @@ export default function AuthLayout({
             {/* <!-- ===== Common Grid Shape Start ===== --> */}
             <GridShape />
             <div className="flex flex-col items-center w-[320px]">
-              <Link to="/" className="block mb-3 w-full">
+              <Link to="/" className="mb-3 flex w-full flex-col items-center gap-3">
                 <img
-                  width={231}
-                  height={48}
-                  src={logoSrc}
-                  alt="UniSell"
-                  className="w-full max-w-[231px]"
+                  width={64}
+                  height={64}
+                  src="/images/logo/logo-icon.svg"
+                  alt=""
                 />
+                <span className="text-2xl font-bold text-white">UniSell</span>
               </Link>
               <p className="text-right w-full text-sm text-gray-400 dark:text-white/60 leading-relaxed pr-1 whitespace-nowrap">
                 {tagline}

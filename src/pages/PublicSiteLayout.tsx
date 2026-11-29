@@ -20,7 +20,8 @@ export default function PublicSiteLayout() {
     <div className="landing-page">
       <header className="landing-header">
         <Link className="landing-brand" to="/" aria-label="UniSell home">
-          <img src="/images/logo/logo-admin.svg" alt="UniSell" />
+          <img src="/images/logo/logo-icon.svg" alt="" width="32" height="32" />
+          <span className="landing-brand-wordmark">UniSell</span>
         </Link>
         <nav className="landing-nav" aria-label="Main navigation">
           {publicLinks.map((item) => (
@@ -45,7 +46,10 @@ export default function PublicSiteLayout() {
       </header>
       <Outlet />
       <footer className="landing-footer">
-        <Link className="landing-brand" to="/" aria-label="UniSell home"><img src="/images/logo/logo-admin.svg" alt="UniSell" /></Link>
+        <Link className="landing-brand" to="/" aria-label="UniSell home">
+          <img src="/images/logo/logo-icon.svg" alt="" width="32" height="32" />
+          <span className="landing-brand-wordmark">UniSell</span>
+        </Link>
         <nav className="landing-footer-links" aria-label="Footer navigation">
           {publicLinks.map((item) => <Link key={item.to} to={item.to}>{item.label}</Link>)}
         </nav>
