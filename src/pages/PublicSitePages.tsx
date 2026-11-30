@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import PageMeta from "../components/common/PageMeta";
 import { useAuth } from "../context/AuthContext";
+import { subscriptionPlans } from "../config/subscriptionPlans";
 
 const capabilities = [
   { number: "01", title: "Connect your sales channels", description: "Bring Shopify and Daraz into one workspace and see incoming orders without jumping between store tabs.", tag: "CHANNELS", details: ["Connect a channel to the company that owns the store.", "Choose available product, order, and inventory sync options.", "Review connection status and sync messages in the workspace."] },
@@ -33,21 +34,13 @@ const supportTopics = [
   { title: "Shipping setup", description: "Carrier accounts, service mappings, consignments, labels, and dispatch." },
 ];
 
-const plans = [
-  { name: "Essentials", price: "$14", summary: "The everyday tools to organize your operation.", features: ["Operations dashboard", "Order management", "Product catalog", "Inventory overview and adjustments"] },
-  { name: "Commerce", price: "$24", summary: "For stores selling across connected channels.", features: ["Everything in Essentials", "Shopify and Daraz integrations", "Product publishing and sync", "Inventory sync status"] },
-  { name: "Fulfillment", price: "$33", summary: "For teams preparing and shipping more orders.", features: ["Everything in Commerce", "Carrier integrations and services", "Consignment management", "Shipping label generation"], featured: true },
-  { name: "Operations", price: "$45", summary: "A broader view for multi-company operations.", features: ["Everything in Fulfillment", "Multiple company setup", "Company and carrier configuration", "Dashboard reports and export"] },
-];
+const plans = subscriptionPlans;
 
 const planComparison = [
-  { feature: "Operations dashboard and order management", tiers: [true, true, true, true] },
-  { feature: "Product catalog and local inventory adjustments", tiers: [true, true, true, true] },
-  { feature: "Shopify and Daraz connections", tiers: [false, true, true, true] },
-  { feature: "Product publishing and channel sync", tiers: [false, true, true, true] },
-  { feature: "Carrier integrations and service setup", tiers: [false, false, true, true] },
-  { feature: "Consignments and shipping labels", tiers: [false, false, true, true] },
-  { feature: "Multiple companies and report export", tiers: [false, false, false, true] },
+  { feature: "Companies", values: plans.map((plan) => plan.companies) },
+  { feature: "Connected channels", values: plans.map((plan) => plan.channels) },
+  { feature: "All UniSell modules", values: plans.map(() => "Included") },
+  { feature: "Available channels", values: plans.map(() => "Shopify, Daraz, WooCommerce") },
 ];
 
 function PageIntro({ kicker, title, description }: { kicker: string; title: string; description: string }) {
@@ -140,17 +133,25 @@ export function PlansPage() {
   return (
     <main className="public-detail-page">
       <PageMeta title="Plans | UniSell" description="Compare UniSell subscription tiers for commerce operations, channel integrations, inventory, and shipping." />
-      <PageIntro kicker="SUBSCRIPTION OPTIONS" title="Choose the tools your operation needs." description="Compare four feature-based tiers. Prices are displayed monthly; plans do not change app access or connect integrations." />
+      <PageIntro kicker="SUBSCRIPTION OPTIONS" title="Every module. The connections you need." description="All plans include every UniSell module. Choose a plan by how many companies and channels you connect." />
       <section className="landing-plans public-plans-section" aria-label="Subscription plans">
+        <div className="platform-integrations" aria-label="Channels available on plans">
+          <span>AVAILABLE CHANNELS</span>
+          <div><b>Shopify</b><i /><b>Daraz</b><i /><b>WooCommerce</b></div>
+        </div>
         <div className="plans-grid">
           {plans.map((plan) => (
             <article className={`plan-card${plan.featured ? " plan-card-featured" : ""}`} key={plan.name}>
               {plan.featured && <span className="plan-recommended">MOST POPULAR</span>}
-              <h2>{plan.name}</h2>
+              <h3>{plan.name}</h3>
               <p className="plan-summary">{plan.summary}</p>
               <p className="plan-price"><strong>{plan.price}</strong><span> / month</span></p>
-              <ul>{plan.features.map((feature) => <li key={feature}><span aria-hidden="true">&#10003;</span>{feature}</li>)}</ul>
-              <Link className="plan-cta" to={primaryPath}>{user ? "Open workspace" : "Get started"}<span aria-hidden="true">&#8594;</span></Link>
+              <ul>
+                <li><span aria-hidden="true">&#10003;</span>{plan.companies}</li>
+                <li><span aria-hidden="true">&#10003;</span>{plan.channels}</li>
+                <li><span aria-hidden="true">&#10003;</span>All UniSell modules included</li>
+              </ul>
+              <Link className="plan-cta" to={user ? primaryPath : `/signup?plan=${plan.id}`}>{user ? "Open workspace" : "Get started"}<span aria-hidden="true">&#8594;</span></Link>
             </article>
           ))}
         </div>
@@ -161,17 +162,17 @@ export function PlansPage() {
               <thead><tr><th scope="col">Feature</th>{plans.map((plan) => <th scope="col" key={plan.name}>{plan.name}</th>)}</tr></thead>
               <tbody>
                 {planComparison.map((row) => (
-                  <tr key={row.feature}><th scope="row">{row.feature}</th>{row.tiers.map((included, index) => <td key={plans[index].name} aria-label={`${plans[index].name}: ${included ? "included" : "not included"}`}>{included ? <span className="comparison-included">&#10003;</span> : <span className="comparison-unavailable">&#8212;</span>}</td>)}</tr>
+                  <tr key={row.feature}><th scope="row">{row.feature}</th>{row.values.map((value, index) => <td key={plans[index].name}>{value}</td>)}</tr>
                 ))}
               </tbody>
             </table>
           </div>
         </div>
-        <p className="plans-note">Prices are monthly and displayed for comparison. No payment is collected and no plan access is changed on this page.</p>
+        <p className="plans-note">Prices are monthly and shown as a preview. Billing and company/channel limits are not active yet.</p>
         <section className="plans-faq">
           <h2>Before choosing a tier</h2>
-          <div><h3>Are subscriptions active in the app?</h3><p>No. These are display-only plan examples. They do not connect integrations, change account permissions, or start a subscription.</p></div>
-          <div><h3>Are prices billed monthly?</h3><p>The displayed amounts are monthly figures. Billing is not connected on this page.</p></div>
+          <div><h3>Are all modules included?</h3><p>Yes. Plans differ by the number of companies and connected channels, not by module access.</p></div>
+          <div><h3>Are subscriptions active in the app?</h3><p>No. These plans are display-only examples. Billing and plan limits are not connected yet.</p></div>
         </section>
       </section>
     </main>

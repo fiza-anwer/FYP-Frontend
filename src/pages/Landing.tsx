@@ -1,6 +1,7 @@
 import PageMeta from "../components/common/PageMeta";
 import { useAuth } from "../context/AuthContext";
 import { Link } from "react-router";
+import { subscriptionPlans } from "../config/subscriptionPlans";
 import "./Landing.css";
 
 const workflowRows = [
@@ -64,6 +65,39 @@ export default function Landing() {
         </div>
       </section>
 
+      <section className="landing-plans" id="landing-pricing" aria-labelledby="landing-pricing-title">
+        <div className="plans-heading">
+          <span className="section-kicker">SIMPLE, LOCAL PRICING</span>
+          <h2 id="landing-pricing-title">Every module. The connections you need.</h2>
+          <p>All plans include every UniSell module. Choose a plan by how many companies and channels you connect.</p>
+        </div>
+        <div className="platform-integrations" aria-label="Channels available on plans">
+          <span>AVAILABLE CHANNELS</span>
+          <div><b>Shopify</b><i /><b>Daraz</b><i /><b>WooCommerce</b></div>
+        </div>
+        <div className="plans-grid">
+          {subscriptionPlans.map((plan) => (
+            <article className={`plan-card${plan.featured ? " plan-card-featured" : ""}`} key={plan.name}>
+              {plan.featured && <span className="plan-recommended">POPULAR</span>}
+              <h3>{plan.name}</h3>
+              <p className="plan-summary">{plan.summary}</p>
+              <p className="plan-price"><strong>{plan.price}</strong><span> / month</span></p>
+              <ul>
+                <li><span aria-hidden="true">&#10003;</span>{plan.companies}</li>
+                <li><span aria-hidden="true">&#10003;</span>{plan.channels}</li>
+                <li><span aria-hidden="true">&#10003;</span>All UniSell modules included</li>
+              </ul>
+              <Link className="plan-cta" to={user ? primaryPath : `/signup?plan=${plan.id}`}>
+                {user ? "Open workspace" : "Get started"}<span aria-hidden="true">&#8594;</span>
+              </Link>
+            </article>
+          ))}
+        </div>
+        <p className="plan-summary" style={{ maxWidth: 760, margin: "24px auto 0", textAlign: "center" }}>
+          Monthly prices are proposed for display only. Subscription billing and company/channel limits are not active yet.
+        </p>
+      </section>
+
       <section className="landing-home-directory" aria-label="Explore UniSell">
         <div>
           <span className="section-kicker">GET TO KNOW UNISELL</span>
@@ -73,7 +107,7 @@ export default function Landing() {
         <div className="landing-home-links">
           <Link to="/features">Explore features <span aria-hidden="true">&#8594;</span></Link>
           <Link to="/how-it-works">How it works <span aria-hidden="true">&#8594;</span></Link>
-          <Link to="/plans">Compare plans <span aria-hidden="true">&#8594;</span></Link>
+          <Link to="#landing-pricing">View plans <span aria-hidden="true">&#8594;</span></Link>
         </div>
       </section>
     </main>

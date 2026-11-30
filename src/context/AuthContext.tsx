@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { getToken, getTokenExpiry } from "../api/client";
+import { clearApiCaches, getToken, getTokenExpiry } from "../api/client";
 
 const USER_KEY = "user";
 const TOKEN_KEY = "token";
@@ -61,6 +61,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(() => {
+    clearApiCaches();
     setUserState(null);
     sessionStorage.removeItem(USER_KEY);
     sessionStorage.removeItem(TOKEN_KEY);
@@ -98,6 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (u) {
       sessionStorage.setItem(USER_KEY, JSON.stringify(u));
     } else {
+      clearApiCaches();
       sessionStorage.removeItem(USER_KEY);
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem("tokenExpiresAt");

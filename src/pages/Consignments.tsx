@@ -24,12 +24,21 @@ function hasValidAddress(order: Order): boolean {
 type ConsignmentRow = Consignment & { _order?: Order | null };
 
 export default function Consignments() {
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [consignments, setConsignments] = useState<Consignment[]>([]);
+  const [initialConsignments] = useState(() =>
+    tenantApi.getCachedConsignments({ limit: 10, offset: 0 })
+  );
+  const [initialOrders] = useState(() => {
+    const orderIds = (initialConsignments?.consignments ?? []).map((consignment) => consignment.order_id);
+    return orderIds.length ? tenantApi.getCachedOrders({ order_ids: orderIds }) : null;
+  });
+  const [orders, setOrders] = useState<Order[]>(initialOrders?.orders ?? []);
+  const [consignments, setConsignments] = useState<Consignment[]>(
+    initialConsignments?.consignments ?? []
+  );
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyFilter, setCompanyFilter] = useState("");
   const [platformFilter, setPlatformFilter] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialConsignments);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
@@ -41,17 +50,22 @@ export default function Consignments() {
 
   const load = useCallback(async () => {
     setError("");
-    setLoading(true);
-    setOrders([]);
-    setConsignments([]);
-    setNextOffset(0);
-    setHasMore(false);
     try {
       const params = {
         company_id: companyFilter || undefined,
         limit: 10,
         offset: 0,
       };
+      const cached = tenantApi.getCachedConsignments(params);
+      const cachedOrderIds = (cached?.consignments ?? []).map((consignment) => consignment.order_id);
+      const cachedOrders = cachedOrderIds.length
+        ? tenantApi.getCachedOrders({ order_ids: cachedOrderIds })
+        : null;
+      setConsignments(cached?.consignments ?? []);
+      setOrders(cachedOrders?.orders ?? []);
+      setNextOffset(cached?.consignments.length ?? 0);
+      setHasMore(!!cached?.has_more);
+      setLoading(!cached);
       const consignmentsRes = await tenantApi.getConsignments(params);
       const firstConsignments = Array.isArray(consignmentsRes?.consignments)
         ? consignmentsRes.consignments

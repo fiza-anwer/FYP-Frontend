@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { authApi, type TenantRow } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import Button from "../../components/ui/button/Button";
+import { getSubscriptionPlan } from "../../config/subscriptionPlans";
 
 export default function SuperadminTenants() {
   const { user, isSuperadmin } = useAuth();
@@ -85,6 +86,7 @@ export default function SuperadminTenants() {
               <tr>
                 <th className="px-4 py-3">Tenant name</th>
                 <th className="px-4 py-3">Email</th>
+                <th className="px-4 py-3">Selected plan</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Created</th>
                 <th className="px-4 py-3">Actions</th>
@@ -98,6 +100,10 @@ export default function SuperadminTenants() {
                 >
                   <td className="px-4 py-3">{t.tenant_name}</td>
                   <td className="px-4 py-3">{t.email}</td>
+                  <td className="px-4 py-3">
+                    {getSubscriptionPlan(t.selected_plan ?? null)?.name ??
+                      (t.selected_plan ? "Unknown plan" : "Not selected")}
+                  </td>
                   <td className="px-4 py-3">
                     <span
                       className={`inline-flex px-2 py-1 text-xs rounded ${

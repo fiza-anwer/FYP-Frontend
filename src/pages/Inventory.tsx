@@ -29,7 +29,10 @@ function getRowId(row: InventoryRow): string {
 }
 
 export default function Inventory() {
-  const [products, setProducts] = useState<Product[]>([]);
+  const [initialProducts] = useState(() =>
+    tenantApi.getCachedProducts({ sort: "newest", limit: 10, offset: 0 })
+  );
+  const [products, setProducts] = useState<Product[]>(initialProducts?.products ?? []);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyIntegrations, setCompanyIntegrations] = useState<CompanyIntegration[]>([]);
   const [companyFilter, setCompanyFilter] = useState("");
@@ -40,7 +43,7 @@ export default function Inventory() {
   const [sort, setSort] = useState<"newest" | "oldest" | "name_asc" | "name_desc" | "free_low" | "free_high">(
     "newest"
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialProducts);
   const [loadingMoreProducts, setLoadingMoreProducts] = useState(false);
   const [hasMoreProducts, setHasMoreProducts] = useState(false);
   const [nextProductsOffset, setNextProductsOffset] = useState(0);
@@ -88,10 +91,6 @@ export default function Inventory() {
 
   const load = useCallback(async () => {
     setError("");
-    setLoading(true);
-    setProducts([]);
-    setNextProductsOffset(0);
-    setHasMoreProducts(false);
     try {
       const params: { company_id?: string; product_type?: string; sort?: string; limit?: number; offset?: number } = {};
       if (companyFilter) params.company_id = companyFilter;
@@ -101,6 +100,11 @@ export default function Inventory() {
         params.limit = 10;
         params.offset = 0;
       }
+      const cached = tenantApi.getCachedProducts(params);
+      setProducts(cached?.products ?? []);
+      setNextProductsOffset(cached?.products.length ?? 0);
+      setHasMoreProducts(!!cached?.has_more);
+      setLoading(!cached);
       const prodRes = await tenantApi.getProducts(params);
       const firstProducts = Array.isArray(prodRes?.products) ? prodRes.products : [];
       setProducts(firstProducts);

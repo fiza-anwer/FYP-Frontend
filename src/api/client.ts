@@ -122,7 +122,14 @@ type OrdersResponse = { orders: Order[]; has_more?: boolean };
 type ConsignmentsResponse = { consignments: Consignment[]; has_more?: boolean };
 type DashboardResponse = DashboardAnalytics;
 const PRODUCTS_CACHE_TTL_MS = 30_000;
-type CachedResponse<T> = { promise: Promise<T>; expiresAt: number };
+const PERSISTED_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const API_CACHE_STORAGE_PREFIX = "unisell:api-cache:v1:";
+type CachedResponse<T> = {
+  promise: Promise<T>;
+  expiresAt: number;
+  cachedAt?: number;
+  response?: T;
+};
 const productsCache = new Map<string, CachedResponse<ProductsResponse>>();
 const ordersCache = new Map<string, CachedResponse<OrdersResponse>>();
 const consignmentsCache = new Map<string, CachedResponse<ConsignmentsResponse>>();
@@ -130,11 +137,37 @@ const dashboardCache = new Map<string, CachedResponse<DashboardResponse>>();
 let productsCacheGeneration = 0;
 let productsCacheToken: string | null = getToken();
 
-function clearApiCaches() {
+function getApiCacheStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch (error) {
+    console.warn("Could not access the session data cache:", error);
+    return null;
+  }
+}
+
+function removePersistedApiCache(cacheName?: string) {
+  const storage = getApiCacheStorage();
+  if (!storage) return;
+  const prefix = cacheName
+    ? `${API_CACHE_STORAGE_PREFIX}${cacheName}:`
+    : API_CACHE_STORAGE_PREFIX;
+  try {
+    for (let index = storage.length - 1; index >= 0; index -= 1) {
+      const key = storage.key(index);
+      if (key?.startsWith(prefix)) storage.removeItem(key);
+    }
+  } catch (error) {
+    console.warn("Could not clear cached API data:", error);
+  }
+}
+
+export function clearApiCaches() {
   productsCache.clear();
   ordersCache.clear();
   consignmentsCache.clear();
   dashboardCache.clear();
+  removePersistedApiCache();
   productsCacheGeneration += 1;
   productsCacheToken = getToken();
 }
@@ -147,7 +180,8 @@ function syncApiCacheToken() {
 function getCachedResponse<T>(
   cache: Map<string, CachedResponse<T>>,
   cacheKey: string,
-  path: string
+  path: string,
+  cacheName: string
 ): Promise<T> {
   syncApiCacheToken();
   const cached = cache.get(cacheKey);
@@ -157,10 +191,24 @@ function getCachedResponse<T>(
   const request = api<T>(path)
     .then((response) => {
       if (requestGeneration === productsCacheGeneration) {
+        const cachedAt = Date.now();
         cache.set(cacheKey, {
           promise: Promise.resolve(response),
-          expiresAt: Date.now() + PRODUCTS_CACHE_TTL_MS,
+          expiresAt: cachedAt + PRODUCTS_CACHE_TTL_MS,
+          cachedAt,
+          response,
         });
+        const storage = getApiCacheStorage();
+        if (storage) {
+          try {
+            storage.setItem(
+              `${API_CACHE_STORAGE_PREFIX}${cacheName}:${cacheKey}`,
+              JSON.stringify({ cachedAt, response })
+            );
+          } catch (error) {
+            console.warn("Could not persist cached API data:", error);
+          }
+        }
       }
       return response;
     })
@@ -175,9 +223,63 @@ function getCachedResponse<T>(
   return request;
 }
 
+function readCachedResponse<T>(
+  cache: Map<string, CachedResponse<T>>,
+  cacheKey: string,
+  cacheName: string
+): T | null {
+  syncApiCacheToken();
+  const cached = cache.get(cacheKey);
+  if (
+    cached?.response !== undefined &&
+    cached.cachedAt !== undefined &&
+    Date.now() - cached.cachedAt <= PERSISTED_CACHE_MAX_AGE_MS
+  ) {
+    return cached.response;
+  }
+
+  const storage = getApiCacheStorage();
+  if (!storage) return null;
+  const storageKey = `${API_CACHE_STORAGE_PREFIX}${cacheName}:${cacheKey}`;
+  let raw: string | null;
+  try {
+    raw = storage.getItem(storageKey);
+  } catch (error) {
+    console.warn("Could not read cached API data:", error);
+    return null;
+  }
+  if (!raw) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("cachedAt" in parsed) ||
+      typeof parsed.cachedAt !== "number" ||
+      !("response" in parsed) ||
+      Date.now() - parsed.cachedAt > PERSISTED_CACHE_MAX_AGE_MS
+    ) {
+      storage.removeItem(storageKey);
+      return null;
+    }
+    return parsed.response as T;
+  } catch (error) {
+    try {
+      storage.removeItem(storageKey);
+    } catch (removeError) {
+      console.warn("Could not remove invalid cached API data:", removeError);
+    }
+    console.warn("Could not read cached API data:", error);
+    return null;
+  }
+}
+
 function invalidateProductsCache() {
   productsCache.clear();
   dashboardCache.clear();
+  removePersistedApiCache("products");
+  removePersistedApiCache("dashboard");
   productsCacheGeneration += 1;
   productsCacheToken = getToken();
 }
@@ -185,12 +287,16 @@ function invalidateProductsCache() {
 function invalidateOrdersCache() {
   ordersCache.clear();
   dashboardCache.clear();
+  removePersistedApiCache("orders");
+  removePersistedApiCache("dashboard");
   productsCacheGeneration += 1;
 }
 
 function invalidateConsignmentsCache() {
   consignmentsCache.clear();
   dashboardCache.clear();
+  removePersistedApiCache("consignments");
+  removePersistedApiCache("dashboard");
   productsCacheGeneration += 1;
 }
 
@@ -199,6 +305,7 @@ function invalidateTenantListCaches() {
   ordersCache.clear();
   consignmentsCache.clear();
   dashboardCache.clear();
+  removePersistedApiCache();
   productsCacheGeneration += 1;
   productsCacheToken = getToken();
 }
@@ -486,7 +593,14 @@ export type LoginResponse = {
   };
   stock_alerts?: StockAlertSummary;
 };
-export type TenantRow = { id: string; tenant_name: string; email: string; status: string; created_at?: string };
+export type TenantRow = {
+  id: string;
+  tenant_name: string;
+  email: string;
+  selected_plan?: string;
+  status: string;
+  created_at?: string;
+};
 
 export const authApi = {
   login: (body: { email: string; password: string }) =>
@@ -500,7 +614,7 @@ export const authApi = {
       if (!res.ok) throw new Error((data as { error?: string }).error || "Login failed");
       return data as LoginResponse;
     }),
-  signup: (body: { email: string; password: string; tenant_name: string }) =>
+  signup: (body: { email: string; password: string; tenant_name: string; selected_plan: string }) =>
     fetch(`${API_BASE}/api/auth/signup`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -519,6 +633,62 @@ export const authApi = {
 };
 
 // Tenant API
+type ProductListParams = {
+  company_id?: string;
+  search?: string;
+  product_type?: string;
+  sort?: string;
+  limit?: number;
+  offset?: number;
+};
+
+type OrderListParams = {
+  company_id?: string;
+  sort?: string;
+  search?: string;
+  order_ids?: string[];
+  limit?: number;
+  offset?: number;
+};
+
+type ConsignmentListParams = {
+  order_id?: string;
+  company_id?: string;
+  limit?: number;
+  offset?: number;
+};
+
+function productsQuery(params?: ProductListParams): string {
+  const search = new URLSearchParams();
+  if (params?.company_id) search.set("company_id", params.company_id);
+  if (params?.search?.trim()) search.set("search", params.search.trim());
+  if (params?.product_type?.trim()) search.set("product_type", params.product_type.trim());
+  if (params?.sort?.trim()) search.set("sort", params.sort.trim());
+  if (params?.limit !== undefined) search.set("limit", String(params.limit));
+  if (params?.offset !== undefined) search.set("offset", String(params.offset));
+  return search.toString() ? `?${search.toString()}` : "";
+}
+
+function ordersQuery(params?: OrderListParams): string {
+  const search = new URLSearchParams();
+  if (params?.company_id) search.set("company_id", params.company_id);
+  if (params?.sort?.trim()) search.set("sort", params.sort.trim());
+  if (params?.search?.trim()) search.set("search", params.search.trim());
+  if (params?.order_ids?.length) search.set("order_ids", params.order_ids.join(","));
+  if (params?.limit !== undefined) search.set("limit", String(params.limit));
+  if (params?.offset !== undefined) search.set("offset", String(params.offset));
+  return search.toString() ? `?${search.toString()}` : "";
+}
+
+function consignmentsQuery(params?: ConsignmentListParams): string {
+  const search = new URLSearchParams();
+  if (params?.order_id) search.set("order_id", params.order_id);
+  if (params?.company_id) search.set("company_id", params.company_id);
+  if (params?.limit !== undefined) search.set("limit", String(params.limit));
+  if (params?.offset !== undefined) search.set("offset", String(params.offset));
+  return search.toString() ? `?${search.toString()}` : "";
+}
+
 export const tenantApi = {
   uploadProductImage: (image: string) =>
     api<{ url: string }>("/api/tenant/products/images/upload", {
@@ -532,7 +702,7 @@ export const tenantApi = {
     if (params?.include_orders) search.set("include_orders", "true");
     const query = search.toString();
     const suffix = query ? `?${query}` : "";
-    return getCachedResponse(dashboardCache, suffix, `/api/tenant/dashboard/analytics${suffix}`);
+    return getCachedResponse(dashboardCache, suffix, `/api/tenant/dashboard/analytics${suffix}`, "dashboard");
   },
   getCompanies: () =>
     api<{ companies: Company[] }>("/api/tenant/companies"),
@@ -568,38 +738,18 @@ export const tenantApi = {
     api<CompanyIntegration>(`/api/tenant/company-integrations/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteCompanyIntegration: (id: string) =>
     api<{ message: string }>(`/api/tenant/company-integrations/${id}`, { method: "DELETE" }),
-  getOrders: (params?: {
-    company_id?: string;
-    sort?: string;
-    search?: string;
-    order_ids?: string[];
-    limit?: number;
-    offset?: number;
-  }) => {
-    const searchParams = new URLSearchParams();
-    if (params?.company_id) searchParams.set("company_id", params.company_id);
-    if (params?.sort?.trim()) searchParams.set("sort", params.sort.trim());
-    if (params?.search?.trim()) searchParams.set("search", params.search.trim());
-    if (params?.order_ids?.length) searchParams.set("order_ids", params.order_ids.join(","));
-    if (params?.limit !== undefined) searchParams.set("limit", String(params.limit));
-    if (params?.offset !== undefined) searchParams.set("offset", String(params.offset));
-    const q = searchParams.toString() ? `?${searchParams.toString()}` : "";
-    return getCachedResponse(ordersCache, q, `/api/tenant/orders${q}`);
+  getOrders: (params?: OrderListParams) => {
+    const q = ordersQuery(params);
+    return getCachedResponse(ordersCache, q, `/api/tenant/orders${q}`, "orders");
   },
-  getConsignments: (params?: {
-    order_id?: string;
-    company_id?: string;
-    limit?: number;
-    offset?: number;
-  }) => {
-    const search = new URLSearchParams();
-    if (params?.order_id) search.set("order_id", params.order_id);
-    if (params?.company_id) search.set("company_id", params.company_id);
-    if (params?.limit !== undefined) search.set("limit", String(params.limit));
-    if (params?.offset !== undefined) search.set("offset", String(params.offset));
-    const q = search.toString() ? `?${search.toString()}` : "";
-    return getCachedResponse(consignmentsCache, q, `/api/tenant/consignments${q}`);
+  getCachedOrders: (params?: OrderListParams) =>
+    readCachedResponse(ordersCache, ordersQuery(params), "orders"),
+  getConsignments: (params?: ConsignmentListParams) => {
+    const q = consignmentsQuery(params);
+    return getCachedResponse(consignmentsCache, q, `/api/tenant/consignments${q}`, "consignments");
   },
+  getCachedConsignments: (params?: ConsignmentListParams) =>
+    readCachedResponse(consignmentsCache, consignmentsQuery(params), "consignments"),
   getCarriers: () =>
     api<{ carriers: Array<{ id: string; name: string; slug: string; credentials_schema: IntegrationCredentialSchema[] }> }>("/api/tenant/carriers"),
   getCarrierIntegrations: () =>
@@ -650,24 +800,12 @@ export const tenantApi = {
     invalidateOrdersCache();
     return result;
   },
-  getProducts: (params?: {
-    company_id?: string;
-    search?: string;
-    product_type?: string;
-    sort?: string;
-    limit?: number;
-    offset?: number;
-  }) => {
-    const searchParams = new URLSearchParams();
-    if (params?.company_id) searchParams.set("company_id", params.company_id);
-    if (params?.search?.trim()) searchParams.set("search", params.search.trim());
-    if (params?.product_type?.trim()) searchParams.set("product_type", params.product_type.trim());
-    if (params?.sort?.trim()) searchParams.set("sort", params.sort.trim());
-    if (params?.limit !== undefined) searchParams.set("limit", String(params.limit));
-    if (params?.offset !== undefined) searchParams.set("offset", String(params.offset));
-    const q = searchParams.toString() ? `?${searchParams.toString()}` : "";
-    return getCachedResponse(productsCache, q, `/api/tenant/products${q}`);
+  getProducts: (params?: ProductListParams) => {
+    const q = productsQuery(params);
+    return getCachedResponse(productsCache, q, `/api/tenant/products${q}`, "products");
   },
+  getCachedProducts: (params?: ProductListParams) =>
+    readCachedResponse(productsCache, productsQuery(params), "products"),
   standardizeProductText: async () => {
     const result = await api<{
       scanned: number;

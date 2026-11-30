@@ -1,13 +1,19 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { ChevronLeftIcon, EyeCloseIcon, EyeIcon } from "../../icons";
 import Label from "../form/Label";
 import Input from "../form/input/InputField";
 import Checkbox from "../form/input/Checkbox";
+import SelectField from "../form/SelectField";
 import { authApi } from "../../api/client";
 import { offerToSaveCredentials, redirectAfterAuth } from "../../utils/passwordManager";
+import { getSubscriptionPlan, subscriptionPlans } from "../../config/subscriptionPlans";
 
 export default function SignUpForm() {
+  const [searchParams] = useSearchParams();
+  const [selectedPlanId, setSelectedPlanId] = useState(
+    () => getSubscriptionPlan(searchParams.get("plan"))?.id ?? ""
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [isChecked, setIsChecked] = useState(false);
   const [tenant_name, setTenantName] = useState("");
@@ -16,6 +22,7 @@ export default function SignUpForm() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  const selectedPlan = getSubscriptionPlan(selectedPlanId);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,6 +34,10 @@ export default function SignUpForm() {
       setError("Organization name, email and password are required.");
       return;
     }
+    if (!selectedPlan) {
+      setError("Please choose a subscription plan.");
+      return;
+    }
     if (password.length < 12) {
       setError("Password must be at least 12 characters.");
       return;
@@ -34,7 +45,12 @@ export default function SignUpForm() {
     setLoading(true);
     const emailNorm = em.toLowerCase();
     try {
-      await authApi.signup({ tenant_name: name, email: emailNorm, password });
+      await authApi.signup({
+        tenant_name: name,
+        email: emailNorm,
+        password,
+        selected_plan: selectedPlan.id,
+      });
       await offerToSaveCredentials(emailNorm, password);
       redirectAfterAuth("/signin?registered=1");
       return;
@@ -85,6 +101,33 @@ export default function SignUpForm() {
               onSubmit={handleSubmit}
             >
               <div className="space-y-5">
+                <div>
+                  <Label htmlFor="signup-plan">
+                    Subscription plan <span className="text-error-500">*</span>
+                  </Label>
+                  <SelectField
+                    id="signup-plan"
+                    name="plan"
+                    value={selectedPlanId}
+                    onChange={(e) => setSelectedPlanId(e.target.value)}
+                    required
+                    disabled={loading}
+                    className="h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                  >
+                    <option value="" disabled>Choose a plan</option>
+                    {subscriptionPlans.map((plan) => (
+                      <option key={plan.id} value={plan.id}>
+                        {plan.name} — {plan.price} / month
+                      </option>
+                    ))}
+                  </SelectField>
+                  <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    {selectedPlan
+                      ? `${selectedPlan.name} includes ${selectedPlan.companies} and ${selectedPlan.channels}. `
+                      : "Choose the package that suits your business. "}
+                    Your selection is saved for admin review; billing and plan limits are not active yet.
+                  </p>
+                </div>
                 <div>
                   <Label htmlFor="signup-organization">
                     Organization / Tenant name <span className="text-error-500">*</span>

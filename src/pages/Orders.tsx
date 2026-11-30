@@ -104,13 +104,16 @@ function getSuggestedCarrierSlug(
 }
 
 export default function Orders() {
+  const [initialOrders] = useState(() =>
+    tenantApi.getCachedOrders({ sort: "newest", limit: 10, offset: 0 })
+  );
   const [searchParams] = useSearchParams();
   const headerSearch = searchParams.get("search")?.trim() ?? "";
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [allOrders, setAllOrders] = useState<Order[]>([]);
+  const [allOrders, setAllOrders] = useState<Order[]>(initialOrders?.orders ?? []);
   const [carrierIntegrations, setCarrierIntegrations] = useState<CarrierIntegration[]>([]);
   const [carrierIntegrationServices, setCarrierIntegrationServices] = useState<CarrierIntegrationService[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialOrders);
   const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
   const [hasMoreOrders, setHasMoreOrders] = useState(false);
   const [nextOrdersOffset, setNextOrdersOffset] = useState(0);
@@ -133,10 +136,6 @@ export default function Orders() {
   const load = useCallback(async () => {
     setError("");
     setBackfillSuccess(null);
-    setLoading(true);
-    setAllOrders([]);
-    setNextOrdersOffset(0);
-    setHasMoreOrders(false);
     try {
       const orderParams: { company_id?: string; sort?: string; limit: number; offset: number } = {
         sort: orderSort,
@@ -144,6 +143,11 @@ export default function Orders() {
         offset: 0,
       };
       if (companyFilter) orderParams.company_id = companyFilter;
+      const cached = tenantApi.getCachedOrders(orderParams);
+      setAllOrders(cached?.orders ?? []);
+      setNextOrdersOffset(cached?.orders.length ?? 0);
+      setHasMoreOrders(!!cached?.has_more);
+      setLoading(!cached);
       const ordersRes = await tenantApi.getOrders(orderParams);
       const firstOrders = Array.isArray(ordersRes?.orders) ? ordersRes.orders : [];
       setAllOrders(firstOrders);
