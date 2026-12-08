@@ -1,0 +1,21 @@
+
+User-agent: *
+
+Allow: /
+
+Disallow: /dashboard
+Disallow: /orders
+Disallow: /consignments
+Disallow: /companies
+Disallow: /company-integrations
+Disallow: /carrier-integrations
+Disallow: /carrier-integration-services
+Disallow: /products
+Disallow: /inventory
+Disallow: /profile
+Disallow: /settings
+Disallow: /superadmin
+Disallow: /signin
+Disallow: /signup
+
+Sitemap: https://unisell-gamma.vercel.app/sitemap.xml
